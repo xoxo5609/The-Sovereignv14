@@ -1,0 +1,16 @@
+{
+  "appId": "com.sovereign.chess",
+  "appName": "The Sovereign",
+  "webDir": "dist",
+  "backgroundColor": "#020303",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK",
+      "hidden": true
+    }
+  }
+}
