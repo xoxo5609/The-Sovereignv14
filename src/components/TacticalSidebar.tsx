@@ -126,27 +126,26 @@ function PlayerCard({
 
   return (
     <div
-      className="rounded-[14px] border px-3.5 py-2.5 transition-colors duration-200"
+      className={`rounded-[14px] border px-3.5 py-2.5 transition-colors duration-200 ${
+        inCheck ? 'hud-glass-danger' : 'hud-glass'
+      }`}
       style={{
-        background: isActive
-          ? 'linear-gradient(180deg, rgba(28, 39, 42, 0.96) 0%, rgba(10, 15, 16, 0.98) 100%)'
-          : 'linear-gradient(180deg, rgba(16, 22, 24, 0.8) 0%, rgba(8, 11, 12, 0.9) 100%)',
         borderColor: inCheck
           ? '#FF4D5A'
           : isActive
             ? accentCss
-            : argbToCss(withAlpha(accent, 55)),
+            : argbToCss(withAlpha(accent, 52)),
         boxShadow: inCheck
-          ? '0 0 18px rgba(255, 77, 90, 0.22)'
+          ? '0 0 18px rgba(255, 77, 90, 0.24)'
           : isActive
-            ? `0 0 16px ${argbToCss(withAlpha(accent, 45))}`
-            : 'none',
+            ? `0 0 16px ${argbToCss(withAlpha(accent, 42))}`
+            : undefined,
       }}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className="w-9 h-9 rounded-[10px] border flex items-center justify-center shrink-0 bg-[#0A0E0F]"
+            className="w-9 h-9 rounded-[10px] border flex items-center justify-center shrink-0 bg-[#070912]"
             style={{
               borderColor: isActive ? accentCss : 'rgba(255,255,255,0.12)',
             }}
@@ -159,8 +158,8 @@ function PlayerCard({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-[14px] font-bold text-white truncate">{sideTitle}</span>
-              <span className="text-[11px] text-[#8E999B] truncate">• {roleLabel}</span>
+              <span className="text-[14px] font-bold text-[#F5F2EB] truncate">{sideTitle}</span>
+              <span className="text-[11px] text-[#8D98A8] truncate">• {roleLabel}</span>
             </div>
             <div className="mt-0.5">
               <CapturedStrip
@@ -185,16 +184,13 @@ function PlayerCard({
           ) : isActive ? (
             <div className="flex items-center gap-1.5 text-[12px] font-bold" style={{ color: accentCss }}>
               <span
-                className="w-2 h-2 rounded-full inline-block"
-                style={{
-                  backgroundColor: accentCss,
-                  animation: 'pulseBeacon 1.4s ease-in-out infinite',
-                }}
+                className="w-1.5 h-3 rounded-[2px] inline-block"
+                style={{ backgroundColor: accentCss }}
               />
               <span>{botThinking && isBotSeat ? 'กำลังคิด…' : 'ตาเดิน'}</span>
             </div>
           ) : (
-            <span className="text-[11px] text-[#5F6B6E]">รอตา</span>
+            <span className="text-[11px] text-[#647080]">รอตา</span>
           )}
         </div>
       </div>
@@ -316,10 +312,9 @@ export function TacticalSidebar({
     <div className="flex flex-col h-full gap-2.5">
       {/* Mode & Clock summary */}
       <div
-        className="rounded-[14px] border px-3.5 py-2.5 flex items-center justify-between gap-2"
+        className="hud-glass rounded-[14px] border px-3.5 py-2.5 flex items-center justify-between gap-2"
         style={{
-          background: 'linear-gradient(180deg, #161F21 0%, #090D0E 100%)',
-          borderColor: argbToCss(withAlpha(accent, 90)),
+          borderColor: argbToCss(withAlpha(accent, 95)),
         }}
       >
         <div className="min-w-0">
@@ -332,7 +327,7 @@ export function TacticalSidebar({
         </div>
         <div className="text-right shrink-0">
           <div className="text-[10px] text-[#8E999B]">เวลาเล่น</div>
-          <div className="font-mono-num text-[15px] font-bold text-white">
+          <div className="font-mono-num text-[15px] font-bold text-[#F5F2EB]">
             {formatClockHMS(elapsedMs)}
           </div>
         </div>
@@ -355,10 +350,9 @@ export function TacticalSidebar({
 
       {/* Live Move Log */}
       <div
-        className="flex-1 min-h-0 rounded-[14px] border flex flex-col overflow-hidden"
+        className="hud-glass flex-1 min-h-0 rounded-[14px] border flex flex-col overflow-hidden"
         style={{
-          background: 'linear-gradient(180deg, #131A1C 0%, #070A0B 100%)',
-          borderColor: argbToCss(withAlpha(accent, 80)),
+          borderColor: argbToCss(withAlpha(accent, 85)),
         }}
       >
         <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10">
@@ -390,10 +384,9 @@ export function TacticalSidebar({
 
       {/* Quick In-Match Toggles */}
       <div
-        className="rounded-[14px] border px-2.5 py-2 grid grid-cols-2 gap-1.5"
+        className="hud-glass rounded-[14px] border px-2.5 py-2 grid grid-cols-2 gap-1.5"
         style={{
-          background: 'linear-gradient(180deg, #141C1E 0%, #080C0D 100%)',
-          borderColor: argbToCss(withAlpha(accent, 75)),
+          borderColor: argbToCss(withAlpha(accent, 80)),
         }}
       >
         <button
@@ -542,7 +535,7 @@ export function TacticalSidebar({
           onClick={onCloseMobile}
         >
           <div
-            className="w-full max-w-[340px] h-full bg-[#06090A] border-l p-3 flex flex-col"
+            className="w-full max-w-[340px] h-full bg-[#070914]/95 backdrop-blur-md border-l p-3 flex flex-col"
             style={{
               borderColor: argbToCss(withAlpha(accent, 110)),
               paddingTop: 'calc(var(--sat) + 0.75rem)',

@@ -497,7 +497,7 @@ export default function App() {
 
       {screen === 'GAME' && (
         <div
-          className="relative z-10 w-full h-full flex bg-[#050708]"
+          className="relative z-10 w-full h-full flex bg-[#04060D]"
           style={{
             paddingTop: 'var(--sat)',
             paddingBottom: 'var(--sab)',
@@ -517,26 +517,37 @@ export default function App() {
                   setConfirmMode('LEAVE');
                 }}
                 style={{
-                  background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                  borderColor: accentCss,
+                  borderColor: argbToCss(withAlpha(accent, 145)),
                 }}
-                className="h-[40px] px-2.5 sm:px-3 rounded-[10px] border text-[13px] font-bold text-white shrink-0 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                className="hud-glass h-[42px] px-2.5 sm:px-3 rounded-[11px] border text-[13px] font-bold text-[#F5F2EB] shrink-0 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center gap-1 whitespace-nowrap"
               >
-                <ChevronLeft className="w-4 h-4 shrink-0" />
+                <ChevronLeft className="w-4 h-4 shrink-0" style={{ color: accentCss }} />
                 <span>เมนู</span>
               </button>
 
               <div
                 style={{
-                  background: 'linear-gradient(180deg, #182022 0%, #080C0D 100%)',
-                  borderColor: matchState.inCheck ? '#FF4D5A' : accentCss,
+                  borderColor: matchState.inCheck ? 'rgba(255, 77, 94, 0.9)' : argbToCss(withAlpha(accent, 165)),
+                  boxShadow: matchState.inCheck
+                    ? '0 0 18px rgba(255, 65, 85, 0.25), inset 0 1px 0 rgba(255, 180, 190, 0.2)'
+                    : `0 0 16px ${argbToCss(withAlpha(accent, 32))}, inset 0 1px 0 rgba(255, 244, 214, 0.14)`,
                 }}
-                className="flex-1 min-w-0 h-[40px] px-3 rounded-[12px] border flex items-center justify-between gap-2"
+                className={`flex-1 min-w-0 h-[42px] px-3 rounded-[12px] border flex items-center justify-between gap-2 ${
+                  matchState.inCheck ? 'hud-glass-danger' : 'hud-glass'
+                }`}
               >
-                <span className="text-[12.5px] sm:text-[13.5px] font-bold text-white truncate">
-                  {statusText}
-                </span>
-                <span className="lg:hidden font-mono-num text-[11.5px] font-bold text-[#B9C4C7] shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-1.5 h-4 rounded-[2px] shrink-0"
+                    style={{
+                      backgroundColor: matchState.inCheck ? '#FF5263' : accentCss,
+                    }}
+                  />
+                  <span className="text-[12.5px] sm:text-[13.5px] font-bold text-[#F8F6F0] truncate">
+                    {statusText}
+                  </span>
+                </div>
+                <span className="lg:hidden font-mono-num text-[11.5px] font-bold text-[#D4CEC0] shrink-0">
                   {formatElapsed(elapsedMs)}
                 </span>
               </div>
@@ -549,10 +560,9 @@ export default function App() {
                   setMobileLogOpen(true);
                 }}
                 style={{
-                  background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                  borderColor: argbToCss(withAlpha(accent, 180)),
+                  borderColor: argbToCss(withAlpha(accent, 145)),
                 }}
-                className="lg:hidden h-[40px] px-2.5 rounded-[10px] border text-[12px] font-bold text-white shrink-0 transition-all active:scale-95 cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                className="hud-glass lg:hidden h-[42px] px-2.5 rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] shrink-0 transition-all active:scale-95 cursor-pointer flex items-center gap-1 whitespace-nowrap"
                 title="บันทึกตาเดิน"
               >
                 <History className="w-4 h-4 shrink-0" style={{ color: accentCss }} />
@@ -568,33 +578,50 @@ export default function App() {
                   if (next) Sfx.play(SfxId.CLICK);
                 }}
                 style={{
-                  background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                  borderColor: argbToCss(withAlpha(accent, 140)),
+                  borderColor: argbToCss(withAlpha(accent, 130)),
                 }}
-                className="lg:hidden w-[40px] h-[40px] rounded-[10px] border shrink-0 flex items-center justify-center text-white active:scale-95 cursor-pointer"
+                className="hud-glass lg:hidden w-[42px] h-[42px] rounded-[11px] border shrink-0 flex items-center justify-center text-white active:scale-95 cursor-pointer"
                 aria-label={settings.sound ? 'ปิดเสียง' : 'เปิดเสียง'}
               >
                 {settings.sound ? (
                   <Volume2 className="w-4 h-4" style={{ color: accentCss }} />
                 ) : (
-                  <VolumeX className="w-4 h-4 text-[#8E999B]" />
+                  <VolumeX className="w-4 h-4 text-[#8A94A6]" />
                 )}
               </button>
             </div>
 
-            {/* Mobile-only compact captured strip (Top side) */}
-            <div className="lg:hidden w-full max-w-[780px] mx-auto px-2.5 pt-1 flex items-center justify-between gap-2 min-h-[24px]">
-              <span className="text-[11px] font-bold text-[#9AA6A9] shrink-0">
-                {topSeatWhite ? 'ฝ่ายขาว' : 'ฝ่ายดำ'}
-              </span>
-              <CapturedStrip
-                captured={topSeatWhite ? matchState.capturedByWhite : matchState.capturedByBlack}
-                capturedWhitePieces={!topSeatWhite}
-                advantage={topSeatWhite ? whiteAdv : blackAdv}
-                pieceSkinWhiteIdx={settings.pieceSkinWhite}
-                pieceSkinBlackIdx={settings.pieceSkinBlack}
-                accent={accent}
-              />
+            {/* Mobile-only compact player & captured strip (Top side) */}
+            <div className="lg:hidden w-full max-w-[780px] mx-auto px-2 pt-1">
+              <div
+                className="rounded-[9px] border px-2.5 py-0.5 flex items-center justify-between gap-2 min-h-[26px] bg-[#0B0E17]/80 backdrop-blur-sm"
+                style={{
+                  borderColor:
+                    !matchState.gameOver && matchState.turnWhite === topSeatWhite
+                      ? argbToCss(withAlpha(accent, 135))
+                      : 'rgba(255, 255, 255, 0.08)',
+                }}
+              >
+                <span
+                  className="text-[11px] font-bold shrink-0"
+                  style={{
+                    color:
+                      !matchState.gameOver && matchState.turnWhite === topSeatWhite
+                        ? accentCss
+                        : '#8F9AA8',
+                  }}
+                >
+                  {topSeatWhite ? 'ฝ่ายขาว' : 'ฝ่ายดำ'}
+                </span>
+                <CapturedStrip
+                  captured={topSeatWhite ? matchState.capturedByWhite : matchState.capturedByBlack}
+                  capturedWhitePieces={!topSeatWhite}
+                  advantage={topSeatWhite ? whiteAdv : blackAdv}
+                  pieceSkinWhiteIdx={settings.pieceSkinWhite}
+                  pieceSkinBlackIdx={settings.pieceSkinBlack}
+                  accent={accent}
+                />
+              </div>
             </div>
 
             {/* Full-remaining-height Chess Board Canvas */}
@@ -638,19 +665,37 @@ export default function App() {
               />
             </div>
 
-            {/* Mobile-only compact captured strip (Bottom side) */}
-            <div className="lg:hidden w-full max-w-[780px] mx-auto px-2.5 pb-1 flex items-center justify-between gap-2 min-h-[24px]">
-              <span className="text-[11px] font-bold text-[#9AA6A9] shrink-0">
-                {!topSeatWhite ? 'ฝ่ายขาว' : 'ฝ่ายดำ'}
-              </span>
-              <CapturedStrip
-                captured={!topSeatWhite ? matchState.capturedByWhite : matchState.capturedByBlack}
-                capturedWhitePieces={topSeatWhite}
-                advantage={!topSeatWhite ? whiteAdv : blackAdv}
-                pieceSkinWhiteIdx={settings.pieceSkinWhite}
-                pieceSkinBlackIdx={settings.pieceSkinBlack}
-                accent={accent}
-              />
+            {/* Mobile-only compact player & captured strip (Bottom side) */}
+            <div className="lg:hidden w-full max-w-[780px] mx-auto px-2 pb-1">
+              <div
+                className="rounded-[9px] border px-2.5 py-0.5 flex items-center justify-between gap-2 min-h-[26px] bg-[#0B0E17]/80 backdrop-blur-sm"
+                style={{
+                  borderColor:
+                    !matchState.gameOver && matchState.turnWhite === !topSeatWhite
+                      ? argbToCss(withAlpha(accent, 135))
+                      : 'rgba(255, 255, 255, 0.08)',
+                }}
+              >
+                <span
+                  className="text-[11px] font-bold shrink-0"
+                  style={{
+                    color:
+                      !matchState.gameOver && matchState.turnWhite === !topSeatWhite
+                        ? accentCss
+                        : '#8F9AA8',
+                  }}
+                >
+                  {!topSeatWhite ? 'ฝ่ายขาว' : 'ฝ่ายดำ'}
+                </span>
+                <CapturedStrip
+                  captured={!topSeatWhite ? matchState.capturedByWhite : matchState.capturedByBlack}
+                  capturedWhitePieces={topSeatWhite}
+                  advantage={!topSeatWhite ? whiteAdv : blackAdv}
+                  pieceSkinWhiteIdx={settings.pieceSkinWhite}
+                  pieceSkinBlackIdx={settings.pieceSkinBlack}
+                  accent={accent}
+                />
+              </div>
             </div>
 
             {/* Control Action Dock */}
@@ -664,11 +709,10 @@ export default function App() {
                     setAppearanceOpen(true);
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: accentCss,
+                    borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
                   title={`กระดาน: ${BOARD_THEMES[boardThemeInGame]?.name}`}
-                  className="h-[42px] rounded-[10px] border text-[12px] font-bold text-white px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <Palette className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
                   <span>ธีม & เอฟเฟกต์</span>
@@ -682,10 +726,9 @@ export default function App() {
                       boardRef.current?.rotateBoard();
                     }}
                     style={{
-                      background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                      borderColor: accentCss,
+                      borderColor: argbToCss(withAlpha(accent, 155)),
                     }}
-                    className="h-[42px] rounded-[10px] border text-[12px] font-bold text-white px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    className="hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
                     <RotateCw className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
                     <span>หมุน 180°</span>
@@ -699,10 +742,9 @@ export default function App() {
                     boardRef.current?.setTopView();
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: accentCss,
+                    borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
-                  className="h-[42px] rounded-[10px] border text-[12px] font-bold text-white px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <Layers className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
                   <span>{matchState.perspective ? 'มุมมองบน' : 'มุมมอง 2.5D'}</span>
@@ -716,13 +758,12 @@ export default function App() {
                     boardRef.current?.undoMove();
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: matchState.canUndo ? accentCss : 'rgba(255,255,255,0.14)',
+                    borderColor: matchState.canUndo ? argbToCss(withAlpha(accent, 155)) : 'rgba(255,255,255,0.1)',
                   }}
-                  className={`hidden sm:flex h-[42px] rounded-[10px] border text-[12px] font-bold px-2 transition-all items-center justify-center gap-1.5 whitespace-nowrap ${
+                  className={`hud-glass hidden sm:flex h-[42px] rounded-[11px] border text-[12px] font-bold px-2 transition-all items-center justify-center gap-1.5 whitespace-nowrap ${
                     matchState.canUndo
-                      ? 'text-white hover:brightness-110 active:scale-95 cursor-pointer'
-                      : 'text-[#616D70] opacity-55 cursor-not-allowed'
+                      ? 'text-[#F5F2EB] hover:brightness-110 active:scale-95 cursor-pointer'
+                      : 'text-[#616D70] opacity-50 cursor-not-allowed'
                   }`}
                 >
                   <Undo2 className="w-3.5 h-3.5 shrink-0" />
@@ -740,10 +781,9 @@ export default function App() {
                     resetElapsed();
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: accentCss,
+                    borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
-                  className="hidden sm:flex h-[42px] rounded-[10px] border text-[12px] font-bold text-white px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="hud-glass hidden sm:flex h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
                   <span>เกมใหม่</span>
@@ -753,10 +793,9 @@ export default function App() {
                   type="button"
                   onClick={offerDraw}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: accentCss,
+                    borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
-                  className="hidden sm:flex h-[42px] rounded-[10px] border text-[12px] font-bold text-white px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="hud-glass hidden sm:flex h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <Handshake className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
                   <span>เสนอเสมอ</span>
@@ -770,17 +809,16 @@ export default function App() {
                     setConfirmMode('RESIGN');
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #2B1B1D 0%, #11090A 100%)',
-                    borderColor: '#E0535F',
+                    borderColor: 'rgba(235, 85, 98, 0.72)',
                   }}
-                  className="hidden sm:flex h-[42px] rounded-[10px] border text-[12px] font-bold text-[#FFD5D8] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="hud-glass-danger hidden sm:flex h-[42px] rounded-[11px] border text-[12px] font-bold text-[#FFD8DC] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <Flag className="w-3.5 h-3.5 shrink-0 text-[#FF6B77]" />
                   <span>ยอมแพ้</span>
                 </button>
               </div>
 
-              {/* Mobile-only 2nd row for Undo / New Game / Resign */}
+              {/* Mobile-only 2nd row for Undo / New Game / Draw / Resign */}
               <div className="grid grid-cols-4 gap-1.5 sm:hidden">
                 <button
                   type="button"
@@ -789,13 +827,12 @@ export default function App() {
                     boardRef.current?.undoMove();
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: matchState.canUndo ? accentCss : 'rgba(255,255,255,0.14)',
+                    borderColor: matchState.canUndo ? argbToCss(withAlpha(accent, 155)) : 'rgba(255,255,255,0.1)',
                   }}
-                  className={`h-[42px] rounded-[10px] border text-[12px] font-bold px-1 transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
+                  className={`hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold px-1 transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                     matchState.canUndo
-                      ? 'text-white active:scale-95 cursor-pointer'
-                      : 'text-[#616D70] opacity-55 cursor-not-allowed'
+                      ? 'text-[#F5F2EB] active:scale-95 cursor-pointer'
+                      : 'text-[#616D70] opacity-50 cursor-not-allowed'
                   }`}
                 >
                   <Undo2 className="w-3.5 h-3.5 shrink-0" />
@@ -813,10 +850,9 @@ export default function App() {
                     resetElapsed();
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: accentCss,
+                    borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
-                  className="h-[42px] rounded-[10px] border text-[12px] font-bold text-white px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
+                  className="hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
                   <span>เกมใหม่</span>
@@ -826,10 +862,9 @@ export default function App() {
                   type="button"
                   onClick={offerDraw}
                   style={{
-                    background: 'linear-gradient(180deg, #20292B 0%, #0A0E0F 100%)',
-                    borderColor: accentCss,
+                    borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
-                  className="h-[42px] rounded-[10px] border text-[12px] font-bold text-white px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
+                  className="hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                 >
                   <Handshake className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
                   <span>เสมอ</span>
@@ -843,10 +878,9 @@ export default function App() {
                     setConfirmMode('RESIGN');
                   }}
                   style={{
-                    background: 'linear-gradient(180deg, #2B1B1D 0%, #11090A 100%)',
-                    borderColor: '#E0535F',
+                    borderColor: 'rgba(235, 85, 98, 0.72)',
                   }}
-                  className="h-[42px] rounded-[10px] border text-[12px] font-bold text-[#FFD5D8] px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
+                  className="hud-glass-danger h-[42px] rounded-[11px] border text-[12px] font-bold text-[#FFD8DC] px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                 >
                   <Flag className="w-3.5 h-3.5 shrink-0 text-[#FF6B77]" />
                   <span>ยอมแพ้</span>

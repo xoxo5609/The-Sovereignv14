@@ -13,13 +13,13 @@ interface ArenaMote {
   size: number;
 }
 
-const ARENA_MOTES: ArenaMote[] = Array.from({ length: 28 }, (_, i) => ({
+const ARENA_MOTES: ArenaMote[] = Array.from({ length: 44 }, (_, i) => ({
   nx: ((i * 37 + 13) % 100) / 100,
   ny: ((i * 53 + 7) % 100) / 100,
-  speed: 0.016 + ((i * 19) % 10) * 0.0025,
-  drift: 0.012 + ((i * 23) % 7) * 0.004,
-  phase: i * 0.85,
-  size: 1.3 + (i % 3) * 0.85,
+  speed: 0.006 + ((i * 19) % 11) * 0.0016,
+  drift: 0.008 + ((i * 23) % 9) * 0.0032,
+  phase: i * 0.91,
+  size: 0.95 + (i % 4) * 0.72,
 }));
 
 export function drawArenaBackdrop(
@@ -33,57 +33,78 @@ export function drawArenaBackdrop(
   const cx = w * 0.5;
   const cy = h * 0.5;
   const minDim = Math.min(w, h);
-  const bright = lerpColor(accent, 0xffffffff, 0.52);
+  const warmGold = lerpColor(accent, 0xffffe6a8, 0.42);
+  const starSilver = 0xffdbeafe;
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // Subtle rotating concentric arena energy rings behind the board
+  // Soft overhead celestial light beams drifting slowly
+  if (quality >= 1) {
+    const beamCount = quality === 2 ? 4 : 2;
+    for (let i = 0; i < beamCount; i++) {
+      const sway = Math.sin(time * 0.35 + i * 1.9) * w * 0.035;
+      const topX = w * (0.22 + i * 0.2) + sway;
+      const botX = topX + w * 0.14;
+      const beamW = minDim * (0.14 + (i % 2) * 0.06);
+      const alpha = (0.022 + 0.012 * Math.sin(time * 0.65 + i * 1.4)) * (quality === 2 ? 1 : 0.75);
+      const g = ctx.createLinearGradient(topX, 0, botX, h * 0.88);
+      g.addColorStop(0, argbToCss(i % 2 === 0 ? warmGold : starSilver, alpha * 255));
+      g.addColorStop(0.55, argbToCss(accent, alpha * 140));
+      g.addColorStop(1, argbToCss(accent, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(topX - beamW * 0.45, 0);
+      ctx.lineTo(topX + beamW * 0.45, 0);
+      ctx.lineTo(botX + beamW * 1.15, h * 0.88);
+      ctx.lineTo(botX - beamW * 1.15, h * 0.88);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Subtle celestial astrolabe arcs behind the board
   const ringCount = quality === 2 ? 3 : quality === 1 ? 2 : 1;
   for (let i = 0; i < ringCount; i++) {
-    const rad = minDim * (0.38 + i * 0.14);
+    const rad = minDim * (0.41 + i * 0.13);
     const dir = i % 2 === 0 ? 1 : -1;
-    const rot = time * (0.14 + i * 0.06) * dir;
-    const pulse = 0.72 + 0.28 * Math.sin(time * 1.6 + i * 1.7);
+    const rot = time * (0.06 + i * 0.03) * dir;
+    const pulse = 0.72 + 0.28 * Math.sin(time * 1.1 + i * 1.7);
 
-    ctx.strokeStyle = argbToCss(accent, (quality === 2 ? 24 : 18) * pulse);
-    ctx.lineWidth = 1.2 + i * 0.35;
+    ctx.strokeStyle = argbToCss(i === 0 ? warmGold : accent, (quality === 2 ? 20 : 14) * pulse);
+    ctx.lineWidth = 1.0 + i * 0.3;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, rad, rad * 0.86, 0, rot, rot + Math.PI * 0.72);
+    ctx.ellipse(cx, cy, rad, rad * 0.84, 0, rot, rot + Math.PI * 0.68);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.ellipse(cx, cy, rad, rad * 0.86, 0, rot + Math.PI, rot + Math.PI * 1.72);
-    ctx.stroke();
-  }
-
-  // Perspective outer horizon lines for depth
-  if (quality >= 1) {
-    const rayCount = quality === 2 ? 8 : 4;
-    ctx.strokeStyle = argbToCss(accent, quality === 2 ? 15 : 10);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = 0; i < rayCount; i++) {
-      const a = (i * Math.PI * 2) / rayCount + time * 0.03;
-      const r0 = minDim * 0.42;
-      const r1 = Math.max(w, h) * 0.72;
-      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * 0.85);
-      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.85);
-    }
+    ctx.ellipse(cx, cy, rad, rad * 0.84, 0, rot + Math.PI, rot + Math.PI * 1.68);
     ctx.stroke();
   }
 
-  // Floating ambient cyber motes
-  const moteCount = quality === 2 ? 28 : quality === 1 ? 16 : 9;
+  // Slow-moving floating celestial dust particles with soft bokeh bloom
+  const moteCount = quality === 2 ? 44 : quality === 1 ? 24 : 12;
   for (let i = 0; i < moteCount; i++) {
     const m = ARENA_MOTES[i];
     const py = ((m.ny - time * m.speed) % 1 + 1) % 1;
-    const px = m.nx + Math.sin(time * 0.7 + m.phase) * m.drift;
-    const alpha = Math.sin(py * Math.PI) * (quality === 2 ? 95 : 70);
+    const px = m.nx + Math.sin(time * 0.42 + m.phase) * m.drift;
+    const fadeEdge = Math.sin(py * Math.PI);
+    const twinkle = 0.62 + 0.38 * Math.sin(time * 1.9 + m.phase * 1.7);
+    const alpha = fadeEdge * twinkle * (quality === 2 ? 95 : 70);
     if (alpha <= 2) continue;
+
     const x = px * w;
     const y = py * h;
-    ctx.fillStyle = argbToCss(i % 3 === 0 ? bright : accent, alpha);
+    const col = i % 4 === 0 ? starSilver : i % 2 === 0 ? warmGold : accent;
+
+    if (quality >= 1 && m.size > 1.4) {
+      ctx.fillStyle = argbToCss(col, alpha * 0.24);
+      ctx.beginPath();
+      ctx.arc(x, y, m.size * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = argbToCss(col, alpha);
     ctx.beginPath();
     ctx.arc(x, y, m.size, 0, Math.PI * 2);
     ctx.fill();
@@ -107,41 +128,55 @@ export function drawPieceSheenUnderlay(
   quality: GfxQuality
 ) {
   if (size <= 2) return;
-  const ry = Math.max(0.32, tilt * 0.42);
+  const ry = Math.max(0.32, tilt * 0.44);
   const cy = y - lift * size + size * 0.14;
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
   if (isCheckedKing) {
-    const pulse = 0.6 + 0.4 * Math.sin(time * 9.5);
-    const r = size * (0.56 + 0.08 * pulse);
-    ctx.strokeStyle = `rgba(255, 58, 78, ${(0.55 + 0.35 * pulse).toFixed(3)})`;
+    const pulse = 0.58 + 0.42 * Math.sin(time * 7.5);
+    const r = size * (0.58 + 0.08 * pulse);
+
+    // Glowing crimson warning floor aura
+    const grad = ctx.createRadialGradient(x, cy, r * 0.08, x, cy, r * 1.45);
+    grad.addColorStop(0, `rgba(255, 65, 82, ${(0.44 * pulse).toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(225, 29, 72, ${(0.22 * pulse).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(225, 29, 72, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, cy, r * 1.45, r * 1.45 * ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp crimson warning perimeter ring
+    ctx.strokeStyle = `rgba(255, 72, 92, ${(0.68 + 0.32 * pulse).toFixed(3)})`;
     ctx.lineWidth = Math.max(1.5, size * 0.05);
     ctx.beginPath();
     ctx.ellipse(x, cy, r, r * ry, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     if (quality >= 1) {
-      const grad = ctx.createRadialGradient(x, cy, r * 0.15, x, cy, r * 1.15);
-      grad.addColorStop(0, `rgba(255, 58, 78, ${(0.28 * pulse).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(255, 58, 78, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(x, cy, r * 1.15, r * 1.15 * ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const outerRot = -time * 1.4;
+      ctx.strokeStyle = `rgba(255, 168, 178, ${(0.45 * pulse).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, size * 0.024);
+      for (let i = 0; i < 4; i++) {
+        const a0 = outerRot + (i * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.ellipse(x, cy, r * 1.18, r * 1.18 * ry, 0, a0, a0 + 0.72);
+        ctx.stroke();
+      }
     }
   } else if ((kind === 'K' || kind === 'Q') && isActiveTurn) {
-    const pulse = 0.72 + 0.28 * Math.sin(time * 3.1 + (kind === 'K' ? 0 : 1.5));
+    const pulse = 0.72 + 0.28 * Math.sin(time * 2.8 + (kind === 'K' ? 0 : 1.5));
     const r = size * (kind === 'K' ? 0.54 : 0.5);
-    const rot = time * (kind === 'K' ? 1.1 : -1.5);
-    ctx.strokeStyle = argbToCss(accent, (quality === 2 ? 125 : 90) * pulse);
-    ctx.lineWidth = Math.max(1.1, size * 0.028);
+    const rot = time * (kind === 'K' ? 0.85 : -1.1);
+    ctx.strokeStyle = argbToCss(accent, (quality === 2 ? 120 : 88) * pulse);
+    ctx.lineWidth = Math.max(1.1, size * 0.026);
     ctx.beginPath();
-    ctx.ellipse(x, cy, r, r * ry, 0, rot, rot + Math.PI * 0.75);
+    ctx.ellipse(x, cy, r, r * ry, 0, rot, rot + Math.PI * 0.72);
     ctx.stroke();
     ctx.beginPath();
-    ctx.ellipse(x, cy, r, r * ry, 0, rot + Math.PI, rot + Math.PI * 1.75);
+    ctx.ellipse(x, cy, r, r * ry, 0, rot + Math.PI, rot + Math.PI * 1.72);
     ctx.stroke();
   }
 
@@ -367,7 +402,7 @@ export class TileRippleManager {
       const k = 1 - p;
       const vr = flipped ? 7 - rp.r : rp.r;
       const vc = flipped ? 7 - rp.c : rp.c;
-      const pad = lerp(-0.08, 0.36, e);
+      const pad = lerp(-0.08, rp.isCapture ? 0.44 : 0.34, e);
       const p0 = vp(vr - pad, vc - pad);
       const p1 = vp(vr - pad, vc + 1 + pad);
       const p2 = vp(vr + 1 + pad, vc + 1 + pad);
@@ -381,11 +416,27 @@ export class TileRippleManager {
       ctx.closePath();
 
       if (rp.isCapture && quality >= 1) {
-        ctx.fillStyle = argbToCss(rp.color, k * 55);
+        ctx.fillStyle = argbToCss(rp.color, k * 52);
         ctx.fill();
       }
-      ctx.lineWidth = Math.max(1, unitPx * (rp.isCapture ? 0.065 : 0.04) * k);
-      ctx.strokeStyle = argbToCss(rp.color, k * (rp.isCapture ? 225 : 175));
+      ctx.lineWidth = Math.max(1, unitPx * (rp.isCapture ? 0.068 : 0.042) * k);
+      ctx.strokeStyle = argbToCss(rp.color, k * (rp.isCapture ? 235 : 185));
+      ctx.stroke();
+
+      // Secondary luminous inner shockwave ring
+      const pad2 = lerp(-0.14, rp.isCapture ? 0.24 : 0.16, e);
+      const q0 = vp(vr - pad2, vc - pad2);
+      const q1 = vp(vr - pad2, vc + 1 + pad2);
+      const q2 = vp(vr + 1 + pad2, vc + 1 + pad2);
+      const q3 = vp(vr + 1 + pad2, vc - pad2);
+      ctx.beginPath();
+      ctx.moveTo(q0.x, q0.y);
+      ctx.lineTo(q1.x, q1.y);
+      ctx.lineTo(q2.x, q2.y);
+      ctx.lineTo(q3.x, q3.y);
+      ctx.closePath();
+      ctx.lineWidth = Math.max(0.8, unitPx * 0.022 * k);
+      ctx.strokeStyle = argbToCss(0xffffffff, k * (rp.isCapture ? 160 : 105));
       ctx.stroke();
     }
 

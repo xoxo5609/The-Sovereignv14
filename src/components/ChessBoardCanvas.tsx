@@ -1604,82 +1604,82 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           // Knight: high curved L-leap with mid-air aerial bank
           const e = Ease.inOutCubic(t);
           const arc = Math.sin(PIF * t);
-          const curve = Math.sin(PIF * t) * 0.28;
+          const curve = arc * 0.28;
           return {
             r: m.fr + (m.tr - m.fr) * e - curve * 0.35,
             c: m.fc + (m.tc - m.fc) * e + dirSign * curve * 0.35,
-            lift: arc * 1.2,
-            scale: 1 + 0.16 * arc,
-            rotAngle: Math.sin(PIF * t * 2) * 0.24 * dirSign,
+            lift: arc * 1.24,
+            scale: 1 + 0.18 * arc,
+            rotAngle: Math.sin(PIF * t * 2) * 0.22 * dirSign,
             formPhase: 0,
             strikePhase: 0,
           };
         }
         if (k === 'R') {
-          // Rook: heavy bulldozer acceleration -> ground slam
+          // Rook: weighty lifted fortress arc -> crisp impact
           const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
           const arc = Math.sin(PIF * t);
           return {
             r: m.fr + (m.tr - m.fr) * e,
             c: m.fc + (m.tc - m.fc) * e,
-            lift: arc * 0.14,
-            scale: 1 + 0.08 * arc,
-            rotAngle: t < 0.85 ? dirSign * 0.06 * Math.sin(t * PIF) : 0,
+            lift: arc * 0.36,
+            scale: 1 + 0.11 * arc,
+            rotAngle: t < 0.88 ? dirSign * 0.07 * arc : 0,
             formPhase: 0,
             strikePhase: 0,
           };
         }
         if (k === 'B') {
-          // Bishop: smooth levitating spectral glide with rhythmic harmonic sway
-          const e = Ease.outCubic(t);
-          const arc = Math.sin(PIF * t);
-          return {
-            r: m.fr + (m.tr - m.fr) * e,
-            c: m.fc + (m.tc - m.fc) * e,
-            lift: 0.14 * arc + 0.22 * Math.sin(PIF * t),
-            scale: 1 + 0.09 * arc,
-            rotAngle: Math.sin(t * PIF * 3) * 0.09,
-            formPhase: 0,
-            strikePhase: 0,
-          };
-        }
-        if (k === 'Q') {
-          // Queen: graceful undulating royal float
+          // Bishop: soaring diagonal arc with graceful glide
           const e = Ease.inOutCubic(t);
           const arc = Math.sin(PIF * t);
           return {
             r: m.fr + (m.tr - m.fr) * e,
             c: m.fc + (m.tc - m.fc) * e,
-            lift: arc * (0.42 + 0.09 * Math.sin(t * PIF * 3)),
-            scale: 1 + 0.14 * arc,
+            lift: arc * 0.52,
+            scale: 1 + 0.13 * arc,
+            rotAngle: Math.sin(t * PIF * 2) * 0.08 * dirSign,
+            formPhase: 0,
+            strikePhase: 0,
+          };
+        }
+        if (k === 'Q') {
+          // Queen: imperial elevated arc
+          const e = Ease.inOutCubic(t);
+          const arc = Math.sin(PIF * t);
+          return {
+            r: m.fr + (m.tr - m.fr) * e,
+            c: m.fc + (m.tc - m.fc) * e,
+            lift: arc * (0.56 + 0.06 * Math.sin(t * PIF * 3)),
+            scale: 1 + 0.15 * arc,
             rotAngle: Math.sin(t * PIF * 2) * 0.07 * dirSign,
             formPhase: 0,
             strikePhase: 0,
           };
         }
         if (k === 'K') {
-          // King: stately upright sovereign stride
+          // King: stately sovereign arc
           const e = Ease.inOutCubic(t);
           const arc = Math.sin(PIF * t);
           return {
             r: m.fr + (m.tr - m.fr) * e,
             c: m.fc + (m.tc - m.fc) * e,
-            lift: arc * 0.34,
-            scale: 1 + 0.1 * arc,
-            rotAngle: 0,
+            lift: arc * 0.42,
+            scale: 1 + 0.12 * arc,
+            rotAngle: dirSign * 0.04 * arc,
             formPhase: 0,
             strikePhase: 0,
           };
         }
-        // Pawn: crisp forward-leaning tactical sprint
+        // Pawn: brisk parabolic hop
         const e = Ease.outCubic(t);
         const arc = Math.sin(PIF * t);
         return {
           r: m.fr + (m.tr - m.fr) * e,
           c: m.fc + (m.tc - m.fc) * e,
-          lift: arc * 0.24,
-          scale: 1 + 0.07 * arc,
-          rotAngle: dirSign * 0.12 * arc,
+          lift: arc * 0.38,
+          scale: 1 + 0.1 * arc,
+          rotAngle: dirSign * 0.1 * arc,
           formPhase: 0,
           strikePhase: 0,
         };
@@ -2047,17 +2047,28 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       const pCol = skinFxOn() ? pieceAccent(m.piece.white) : neon();
       const fxStyle = m.effectStyleId;
 
+      // Subtle landing shockwave ring on every move
+      s.rings.push({
+        x: ctr.x,
+        y: ctr.y,
+        rx: u * 0.42,
+        ry: u * 0.42 * tl,
+        start: now,
+        dur: 460,
+        color: pCol,
+        grow: 1.7,
+      });
+
       if (fxStyle === 0) {
-        s.rings.push({ x: ctr.x, y: ctr.y, rx: u * 0.5, ry: u * 0.5 * tl, start: now, dur: 480, color: pCol, grow: 1.75 });
         s.rings.push({
           x: ctr.x,
           y: ctr.y,
-          rx: u * 0.3,
-          ry: u * 0.3 * tl,
-          start: now + 60,
-          dur: 700,
+          rx: u * 0.28,
+          ry: u * 0.28 * tl,
+          start: now + 50,
+          dur: 640,
           color: withAlpha(pCol, 200),
-          grow: 2.5,
+          grow: 2.35,
         });
 
         if (particlesOn()) {
@@ -2099,7 +2110,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       }
 
       s.shakeStart = now;
-      s.shakeAmp = u * (m.piece.kind === 'R' || m.piece.kind === 'N' ? 0.11 : 0.07);
+      s.shakeAmp = u * (m.piece.kind === 'R' || m.piece.kind === 'N' ? 0.085 : 0.05);
       Sfx.playEffect(victim ? 'capture' : 'land', fxStyle);
 
       if (victim) {
@@ -2126,93 +2137,97 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           r: victimR,
           c: victimC,
           start: now,
-          dur: isExec ? 540 : victim.kind === 'K' && skinFxOn() ? 450 : 320,
+          dur: isExec ? 540 : victim.kind === 'K' && skinFxOn() ? 450 : 340,
           fxMode: isExec ? dyingModeMap[m.piece.kind] : 'normal',
           variant: m.variant,
         });
-        if (fxStyle === 0) {
-          if (skinFxOn() || isExec) {
-            s.skinFxList.push({
-              kind: 7,
-              start: now,
-              dur: isExec ? 640 : 560,
-              fade: 0,
-              fr: victimR,
-              fc: victimC,
-              tr: victimR,
-              tc: victimC,
-              color: capCol,
-            });
-          }
-          if (isExec) {
-            s.skinFxList.push({
-              kind: finisherKindMap[m.piece.kind],
-              start: now,
-              dur: 840,
-              fade: 0,
-              fr: m.fr,
-              fc: m.fc,
-              tr: victimR,
-              tc: victimC,
-              color: pCol,
-              variant: m.variant,
-            });
-          }
-          if (particlesOn()) {
-            const cols = victim.white
-              ? [0xffeff4f5, capCol, captureColor(), 0xffffffff]
-              : [0xff566166, capCol, captureColor(), neon()];
-            s.particles.burstKind(
-              victimCtr.x,
-              victimCtr.y,
-              isExec ? 36 : 26,
-              u * 1.1,
-              u * (isExec ? 5.2 : 4.4),
-              isExec ? 0.95 : 0.85,
-              u * 0.095,
-              cols,
-              'shard',
-              u * 1.4
-            );
-            s.particles.burstKind(
-              victimCtr.x,
-              victimCtr.y,
-              isExec ? 22 : 14,
-              u * 1.5,
-              u * (isExec ? 5.6 : 4.8),
-              0.62,
-              u * 0.06,
-              [captureColor(), pCol, 0xffffffff],
-              'spark',
-              0
-            );
-            if (isExec) {
-              s.particles.burstKind(
-                victimCtr.x,
-                victimCtr.y,
-                14,
-                u * 1.2,
-                u * 3.8,
-                0.72,
-                u * 0.065,
-                [pCol, 0xffffffff, captureColor()],
-                'diamond',
-                -u * 0.5
-              );
-            }
-          }
-          s.rings.push({
-            x: victimCtr.x,
-            y: victimCtr.y,
-            rx: u * 0.4,
-            ry: u * 0.4 * tl,
+
+        // Dramatic light slash across the captured piece (all capture styles)
+        s.skinFxList.push({
+          kind: 7,
+          start: now,
+          dur: isExec ? 640 : 540,
+          fade: 0,
+          fr: victimR,
+          fc: victimC,
+          tr: victimR,
+          tc: victimC,
+          color: lerpColor(captureColor(), pCol, 0.35),
+          variant: m.variant,
+        });
+
+        if (fxStyle === 0 && isExec) {
+          s.skinFxList.push({
+            kind: finisherKindMap[m.piece.kind],
             start: now,
-            dur: isExec ? 640 : 520,
-            color: captureColor(),
-            grow: isExec ? 3.6 : 2.9,
+            dur: 840,
+            fade: 0,
+            fr: m.fr,
+            fc: m.fc,
+            tr: victimR,
+            tc: victimC,
+            color: pCol,
+            variant: m.variant,
           });
         }
-        s.shakeAmp = u * (isExec ? 0.3 : 0.22);
+
+        // Dramatic particle explosion (shards, sparks, and luminous glints)
+        if (particlesOn()) {
+          const cols = victim.white
+            ? [0xfff5efe2, capCol, captureColor(), 0xffffffff]
+            : [0xff525e75, capCol, captureColor(), neon()];
+          s.particles.burstKind(
+            victimCtr.x,
+            victimCtr.y,
+            isExec ? 38 : 28,
+            u * 1.15,
+            u * (isExec ? 5.2 : 4.4),
+            isExec ? 0.92 : 0.8,
+            u * 0.09,
+            cols,
+            'shard',
+            u * 1.45
+          );
+          s.particles.burstKind(
+            victimCtr.x,
+            victimCtr.y,
+            isExec ? 22 : 16,
+            u * 1.55,
+            u * (isExec ? 5.5 : 4.6),
+            0.62,
+            u * 0.058,
+            [captureColor(), pCol, 0xffffffff],
+            'spark',
+            0
+          );
+          s.particles.burstKind(
+            victimCtr.x,
+            victimCtr.y,
+            isExec ? 14 : 10,
+            u * 1.0,
+            u * 3.4,
+            0.68,
+            u * 0.055,
+            [pCol, 0xffffffff, captureColor()],
+            'diamond',
+            -u * 0.45
+          );
+        }
+
+        // Capture shockwave rings
+        s.rings.push({
+          x: victimCtr.x,
+          y: victimCtr.y,
+          rx: u * 0.4,
+          ry: u * 0.4 * tl,
+          start: now,
+          dur: isExec ? 640 : 520,
+          color: captureColor(),
+          grow: isExec ? 3.5 : 2.85,
+        });
+
+        // Calibrated subtle screen shake
+        s.shakeAmp = u * (isExec ? 0.24 : 0.16);
         const fxFlashMap: Record<number, number> = {
           1: 0xff22e8ff,
           2: 0xfffbbf24,
@@ -2223,7 +2238,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         s.flashStart = now;
 
         if (victim.kind === 'K') {
-          s.shakeAmp = u * 0.38;
+          s.shakeAmp = u * 0.32;
           if (propsRef.current.gfxTileRipple ?? true) {
             s.tileRipple.onVictoryFinisher(victimR, victimC, now + 220, pCol);
           }
@@ -2752,7 +2767,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           ctx.fillStyle = argbToCss(light ? limeC : darkC);
           ctx.fill();
 
-          // upper-half sheen
+          // Luxury tile gradient / top specular bevel sheen
           const ml = lerpPt(a, d, 0.5);
           const mr = lerpPt(b, cc, 0.5);
           ctx.beginPath();
@@ -2761,7 +2776,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           ctx.lineTo(mr.x, mr.y);
           ctx.lineTo(ml.x, ml.y);
           ctx.closePath();
-          ctx.fillStyle = `rgba(255,255,255,${((light ? 26 : 12) / 255).toFixed(3)})`;
+          ctx.fillStyle = `rgba(255,255,255,${((light ? 30 : 14) / 255).toFixed(3)})`;
           ctx.fill();
 
           // Theme-specific surface texture pattern
@@ -2779,13 +2794,36 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
               ctx.stroke();
             }
           } else if (pat === 'marble') {
-            const p0 = lerpPt(a, b, ((r * 3 + c * 5) % 4) * 0.2 + 0.1);
-            const p1 = lerpPt(d, cc, ((r * 5 + c * 3) % 4) * 0.2 + 0.2);
-            const pm = lerpPt(p0, p1, 0.5);
-            ctx.strokeStyle = light ? 'rgba(40,70,82,0.16)' : 'rgba(220,245,255,0.14)';
+            // Multi-layered Calacatta & Nero Marquina marble veining with subtle 24k gold quartz veins
+            const seedA = ((r * 3 + c * 5) % 5) * 0.14 + 0.08;
+            const seedB = ((r * 5 + c * 3) % 5) * 0.14 + 0.18;
+            const p0 = lerpPt(a, b, seedA);
+            const p1 = lerpPt(d, cc, seedB);
+            const pm = lerpPt(p0, p1, 0.48);
+            const curveSign = (r + c) % 2 === 0 ? 1 : -1;
+
+            ctx.lineCap = 'round';
+            ctx.lineWidth = Math.max(1, s.unitPx * 0.022);
+            ctx.strokeStyle = light ? 'rgba(92, 84, 72, 0.16)' : 'rgba(218, 226, 240, 0.11)';
             ctx.beginPath();
             ctx.moveTo(p0.x, p0.y);
-            ctx.quadraticCurveTo(pm.x + s.unitPx * 0.12, pm.y - s.unitPx * 0.08, p1.x, p1.y);
+            ctx.quadraticCurveTo(
+              pm.x + s.unitPx * 0.15 * curveSign,
+              pm.y - s.unitPx * 0.09 * curveSign,
+              p1.x,
+              p1.y
+            );
+            ctx.stroke();
+
+            // Delicate branching secondary vein + gold mineral fleck
+            const q0 = lerpPt(a, d, 0.28 + ((r + c * 2) % 3) * 0.18);
+            const q1 = lerpPt(b, cc, 0.68 - ((r * 2 + c) % 3) * 0.15);
+            const qm = lerpPt(q0, q1, 0.55);
+            ctx.lineWidth = Math.max(0.8, s.unitPx * 0.012);
+            ctx.strokeStyle = light ? 'rgba(184, 146, 72, 0.20)' : 'rgba(230, 186, 83, 0.17)';
+            ctx.beginPath();
+            ctx.moveTo(q0.x, q0.y);
+            ctx.quadraticCurveTo(qm.x - s.unitPx * 0.08 * curveSign, qm.y + s.unitPx * 0.06, q1.x, q1.y);
             ctx.stroke();
           } else if (pat === 'magma') {
             const cr0 = lerpPt(a, cc, 0.22);
@@ -2799,7 +2837,6 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
             ctx.lineTo(cr2.x, cr2.y);
             ctx.stroke();
           } else if (pat === 'jade' || pat === 'pharaoh') {
-            // Geometric corner inlay frame
             const ia = lerpPt(a, cc, 0.14);
             const ib = lerpPt(b, d, 0.14);
             const ic = lerpPt(cc, a, 0.14);
@@ -2858,7 +2895,6 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
               ctx.stroke();
             }
           } else {
-            // brushed / ivory default streaks
             for (let i = 0; i <= 3; i++) {
               const t0 = 0.12 + 0.22 * i;
               const pl = lerpPt(a, d, t0);
@@ -2875,24 +2911,35 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
             }
           }
 
-          // tile edge
+          // Luxury chamfered tile bevel seam
           traceTile();
-          ctx.lineWidth = Math.max(1, s.unitPx * 0.022);
-          ctx.strokeStyle = light ? 'rgba(0,0,0,0.36)' : argbToCss(accent, 42);
+          ctx.lineWidth = Math.max(1, s.unitPx * 0.02);
+          ctx.strokeStyle = light ? 'rgba(0,0,0,0.24)' : argbToCss(accent, 44);
           ctx.stroke();
 
-          // last move marker
+          // Upper specular bevel catchlight
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.lineWidth = Math.max(0.8, s.unitPx * 0.012);
+          ctx.strokeStyle = light ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.08)';
+          ctx.stroke();
+
+          // Glowing animated last move highlight
           const lf = s.lastFrom;
           const lt = s.lastTo;
           if ((lf && lf[0] === r && lf[1] === c) || (lt && lt[0] === r && lt[1] === c)) {
+            const lmPulse = 0.5 + 0.5 * Math.sin(time * 3.4);
             traceTile();
-            ctx.fillStyle = light
-              ? 'rgba(255,255,255,0.314)'
-              : argbToCss(accent, 70 + 25 * Math.sin(time * 4));
+            ctx.fillStyle = argbToCss(accent, (light ? 42 : 58) + 22 * lmPulse);
             ctx.fill();
+            ctx.lineWidth = Math.max(1.2, s.unitPx * 0.032);
+            ctx.strokeStyle = argbToCss(lerpColor(accent, 0xffffffff, 0.35), 145 + 65 * lmPulse);
+            ctx.stroke();
           }
 
-          // light wave
+          // Light wave
           const boost = waveBoost(vr + vc, now);
           if (boost > 0.02) {
             traceTile();
@@ -2902,38 +2949,48 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
             ctx.fill();
           }
 
-          // check highlight on checked king
+          // Check highlight on checked king square
           const tilePiece = s.board[r][c];
           if (kingChecked && tilePiece && tilePiece.kind === 'K' && tilePiece.white === s.turnWhite) {
             const ctr = ctrOf(a, b, cc, d);
-            const checkPulse = 0.55 + 0.45 * Math.sin(time * 8);
+            const checkPulse = 0.55 + 0.45 * Math.sin(time * 7.5);
             traceTile();
-            ctx.fillStyle = `rgba(255, 52, 68, ${(0.28 + 0.24 * checkPulse).toFixed(3)})`;
+            ctx.fillStyle = `rgba(235, 30, 58, ${(0.3 + 0.25 * checkPulse).toFixed(3)})`;
             ctx.fill();
-            drawBracket(a, b, cc, d, ctr, 0.07, 0.36, 0xffff3b4e, s.unitPx * 0.07);
+            ctx.lineWidth = Math.max(1.5, s.unitPx * 0.045);
+            ctx.strokeStyle = `rgba(255, 86, 104, ${(0.72 + 0.28 * checkPulse).toFixed(3)})`;
+            ctx.stroke();
+            drawBracket(a, b, cc, d, ctr, 0.07, 0.36, 0xffff455a, s.unitPx * 0.068);
           }
 
-          // hover highlight
+          // Hover glow highlight
           if (hov && hov[0] === r && hov[1] === c && !(sel && sel[0] === r && sel[1] === c)) {
             traceTile();
-            ctx.fillStyle = argbToCss(accent, 34);
+            ctx.fillStyle = argbToCss(accent, 36);
             ctx.fill();
+            ctx.lineWidth = Math.max(1, s.unitPx * 0.025);
+            ctx.strokeStyle = argbToCss(accent, 130);
+            ctx.stroke();
           }
 
-          // selected tile
+          // Luminous animated selected tile
           if (sel && sel[0] === r && sel[1] === c) {
+            const selPulse = 0.5 + 0.5 * Math.sin(time * 5.2);
             traceTile();
-            ctx.fillStyle = argbToCss(accent, 70 + 35 * Math.sin(time * 6));
+            ctx.fillStyle = argbToCss(accent, 68 + 34 * selPulse);
             ctx.fill();
-            drawBracket(a, b, cc, d, ctrOf(a, b, cc, d), 0.1, 0.34, accent, s.unitPx * 0.06);
+            ctx.lineWidth = Math.max(1.5, s.unitPx * 0.044);
+            ctx.strokeStyle = argbToCss(lerpColor(accent, 0xffffffff, 0.45), 185 + 65 * selPulse);
+            ctx.stroke();
+            drawBracket(a, b, cc, d, ctrOf(a, b, cc, d), 0.09, 0.34, 0xffffffff, s.unitPx * 0.055);
           }
 
-          // algebraic coordinates on outer edges (hidden during 180° spin)
+          // Algebraic coordinates on outer edges (hidden during 180° spin)
           if (s.spinStart < 0) {
             ctx.font = `700 ${coordSize}px "JetBrains Mono", monospace`;
             const labelColor = light
               ? activeTheme.lightCoordDarkInk
-                ? 'rgba(10, 14, 16, 0.72)'
+                ? 'rgba(18, 16, 14, 0.72)'
                 : 'rgba(255, 240, 225, 0.85)'
               : argbToCss(lerpColor(accent, 0xffffffff, 0.45), 195);
             if (vc === 0) {
@@ -2953,6 +3010,30 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           }
         }
       }
+
+      // Subtle polished marble surface reflection across the 8x8 playing grid
+      const qTL = vp(0, 0);
+      const qTR = vp(0, 8);
+      const qBR = vp(8, 8);
+      const qBL = vp(8, 0);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(qTL.x, qTL.y);
+      ctx.lineTo(qTR.x, qTR.y);
+      ctx.lineTo(qBR.x, qBR.y);
+      ctx.lineTo(qBL.x, qBL.y);
+      ctx.closePath();
+      ctx.clip();
+
+      const gloss = ctx.createLinearGradient(qTL.x, qTL.y, qBR.x, qBR.y);
+      gloss.addColorStop(0, 'rgba(255, 248, 232, 0.11)');
+      gloss.addColorStop(0.28, 'rgba(255, 255, 255, 0.03)');
+      gloss.addColorStop(0.46, 'rgba(255, 255, 255, 0)');
+      gloss.addColorStop(0.68, 'rgba(255, 255, 255, 0.025)');
+      gloss.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+      ctx.fillStyle = gloss;
+      ctx.fillRect(Math.min(qTL.x, qBL.x) - 4, qTL.y - 4, Math.max(qTR.x, qBR.x) - Math.min(qTL.x, qBL.x) + 8, qBR.y - qTL.y + 8);
+      ctx.restore();
     };
 
     const drawHints = (time: number, accent: number) => {
@@ -2962,7 +3043,8 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       const piece = s.board[sel[0]][sel[1]];
       if (!piece) return;
       const capCol = captureColor();
-      const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 4.8);
+      const brightAcc = lerpColor(accent, 0xffffffff, 0.55);
 
       for (let r = 0; r <= 7; r++) {
         for (let c = 0; c <= 7; c++) {
@@ -2982,42 +3064,65 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           const hh = Math.hypot(d.x - a.x, d.y - a.y) / 2;
 
           if (!target) {
-            const rx = hw * 0.2 * (1 + 0.18 * pulse);
-            const ry = hh * 0.2 * (1 + 0.18 * pulse);
-            ctx.fillStyle = argbToCss(accent, 70);
+            // Luminous animated crystal beacon + subtle rotating halo ring
+            const rx = hw * 0.23 * (1 + 0.16 * pulse);
+            const ry = hh * 0.23 * (1 + 0.16 * pulse);
+
+            const glowG = ctx.createRadialGradient(ctr.x, ctr.y, 0, ctr.x, ctr.y, Math.max(rx, ry) * 2.4);
+            glowG.addColorStop(0, argbToCss(accent, 115 + 45 * pulse));
+            glowG.addColorStop(0.55, argbToCss(accent, 45));
+            glowG.addColorStop(1, argbToCss(accent, 0));
+            ctx.fillStyle = glowG;
             ctx.beginPath();
-            ctx.ellipse(ctr.x, ctr.y, rx * 2.1, ry * 2.1, 0, 0, Math.PI * 2);
+            ctx.ellipse(ctr.x, ctr.y, rx * 2.4, ry * 2.4, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            ctx.fillStyle = argbToCss(accent, 235);
+            // Thin pulsing outer ring
+            const rot = time * 1.6 + (r + c) * 0.35;
+            ctx.strokeStyle = argbToCss(brightAcc, 155 + 65 * pulse);
+            ctx.lineWidth = Math.max(1, s.unitPx * 0.022);
             ctx.beginPath();
-            ctx.ellipse(ctr.x, ctr.y, rx, ry, 0, 0, Math.PI * 2);
+            ctx.ellipse(ctr.x, ctr.y, rx * 1.45, ry * 1.45, 0, rot, rot + Math.PI * 1.35);
+            ctx.stroke();
+
+            // Faceted jewel diamond center
+            ctx.fillStyle = argbToCss(accent, 240);
+            ctx.beginPath();
+            ctx.moveTo(ctr.x, ctr.y - ry * 1.05);
+            ctx.lineTo(ctr.x + rx * 1.05, ctr.y);
+            ctx.lineTo(ctr.x, ctr.y + ry * 1.05);
+            ctx.lineTo(ctr.x - rx * 1.05, ctr.y);
+            ctx.closePath();
             ctx.fill();
 
-            ctx.fillStyle = 'rgba(255,255,255,0.863)';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
             ctx.beginPath();
-            ctx.ellipse(ctr.x, ctr.y, rx * 0.35, ry * 0.35, 0, 0, Math.PI * 2);
+            ctx.ellipse(ctr.x, ctr.y, rx * 0.36, ry * 0.36, 0, 0, Math.PI * 2);
             ctx.fill();
           } else {
+            // Glowing animated crimson capture square highlight
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
             ctx.lineTo(cc.x, cc.y);
             ctx.lineTo(d.x, d.y);
             ctx.closePath();
-            ctx.fillStyle = argbToCss(capCol, 40 + 40 * pulse);
+            ctx.fillStyle = argbToCss(capCol, 48 + 42 * pulse);
             ctx.fill();
-            drawBracket(a, b, cc, d, ctr, 0.06 + 0.04 * pulse, 0.3, capCol, s.unitPx * 0.06);
+            ctx.lineWidth = Math.max(1.4, s.unitPx * 0.036);
+            ctx.strokeStyle = argbToCss(capCol, 175 + 65 * pulse);
+            ctx.stroke();
+            drawBracket(a, b, cc, d, ctr, 0.05 + 0.04 * pulse, 0.32, 0xffffffff, s.unitPx * 0.045);
           }
 
           // Hovered legal destination lock-on reticle
           if (s.hoverSq && s.hoverSq[0] === r && s.hoverSq[1] === c) {
             const lockCol = target ? capCol : accent;
             const rot = time * 2.4;
-            const radX = hw * 0.72;
-            const radY = hh * 0.72;
+            const radX = hw * 0.74;
+            const radY = hh * 0.74;
             ctx.save();
-            ctx.strokeStyle = argbToCss(lockCol, 225);
+            ctx.strokeStyle = argbToCss(lockCol, 235);
             ctx.lineWidth = s.unitPx * 0.042;
             ctx.beginPath();
             ctx.ellipse(ctr.x, ctr.y, radX, radY, 0, rot, rot + Math.PI * 0.68);
@@ -3171,14 +3276,41 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       const pulse = 0.55 + 0.45 * Math.sin(time * 7);
 
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      // Vertical glowing crimson celestial warning light beam descending onto checked King
+      const beamH = u * 4.4;
+      const beamW = u * (0.76 + 0.14 * pulse);
+      const colGrad = ctx.createLinearGradient(0, kingCtr.y + u * 0.16, 0, kingCtr.y - beamH);
+      colGrad.addColorStop(0, `rgba(255, 55, 76, ${(0.42 * pulse).toFixed(3)})`);
+      colGrad.addColorStop(0.35, `rgba(244, 63, 94, ${(0.24 * pulse).toFixed(3)})`);
+      colGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      ctx.fillStyle = colGrad;
+      ctx.beginPath();
+      ctx.moveTo(kingCtr.x - beamW * 0.56, kingCtr.y + u * 0.14);
+      ctx.lineTo(kingCtr.x + beamW * 0.56, kingCtr.y + u * 0.14);
+      ctx.lineTo(kingCtr.x + beamW * 0.34, kingCtr.y - beamH);
+      ctx.lineTo(kingCtr.x - beamW * 0.34, kingCtr.y - beamH);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner bright core warning beam
+      const coreW = u * 0.18;
+      const coreGrad = ctx.createLinearGradient(0, kingCtr.y + u * 0.12, 0, kingCtr.y - beamH * 0.78);
+      coreGrad.addColorStop(0, `rgba(255, 220, 225, ${(0.48 * pulse).toFixed(3)})`);
+      coreGrad.addColorStop(0.5, `rgba(255, 90, 110, ${(0.22 * pulse).toFixed(3)})`);
+      coreGrad.addColorStop(1, 'rgba(255, 90, 110, 0)');
+      ctx.fillStyle = coreGrad;
+      ctx.fillRect(kingCtr.x - coreW, kingCtr.y - beamH * 0.78, coreW * 2, beamH * 0.78 + u * 0.12);
+
       // Rotating danger reticle around checked king
       const rot = time * 1.9;
-      ctx.strokeStyle = argbToCss(threatCol, 220 * pulse);
+      ctx.strokeStyle = argbToCss(threatCol, 225 * pulse);
       ctx.lineWidth = u * 0.055;
       for (let i = 0; i < 3; i++) {
         const a0 = rot + (i * Math.PI * 2) / 3;
         ctx.beginPath();
-        ctx.ellipse(kingCtr.x, kingCtr.y, u * 0.46, u * 0.46 * tl, 0, a0, a0 + 0.95);
+        ctx.ellipse(kingCtr.x, kingCtr.y, u * 0.48, u * 0.48 * tl, 0, a0, a0 + 0.95);
         ctx.stroke();
       }
 
@@ -3190,7 +3322,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           if (!pseudoLegal(p, r, c, kr, kc)) continue;
           const from = tileCenter(r, c);
           ctx.lineCap = 'round';
-          ctx.strokeStyle = argbToCss(threatCol, 65 * pulse);
+          ctx.strokeStyle = argbToCss(threatCol, 75 * pulse);
           ctx.lineWidth = u * 0.16;
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -3198,7 +3330,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           ctx.lineTo(kingCtr.x, kingCtr.y);
           ctx.stroke();
 
-          ctx.strokeStyle = argbToCss(0xffffffff, 210 * pulse);
+          ctx.strokeStyle = argbToCss(0xffffffff, 215 * pulse);
           ctx.lineWidth = u * 0.04;
           ctx.setLineDash([u * 0.22, u * 0.14]);
           ctx.lineDashOffset = -time * u * 1.8;
@@ -3456,21 +3588,41 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
               ctx.stroke();
             }
           } else if (f.kind === 7) {
-            // Capture / En Passant: X-shaped Plasma Cross-Slash
+            // Capture / En Passant: Sweeping Crescent Light-Slash + White-Hot X-Cleave
             const e = Ease.outCubic(p);
             const k = 1 - p;
-            const sz = u * (0.28 + 0.55 * e);
+            const sz = u * (0.34 + 0.68 * e);
+            const dir = (f.variant ?? 0) === 1 ? -1 : 1;
+            ctx.save();
+            ctx.translate(c.x, c.y);
             ctx.lineCap = 'round';
+
+            // Luminous curved crescent light slash arc
+            ctx.save();
+            ctx.rotate(dir * -0.45);
+            const arcR = u * (0.58 + 0.48 * e);
+            ctx.lineWidth = u * 0.22 * k + 1.5;
+            ctx.strokeStyle = argbToCss(col, k * 195);
+            ctx.beginPath();
+            ctx.ellipse(0, -u * 0.1, arcR * 1.15, arcR * 0.56, 0, -Math.PI * 0.85, -Math.PI * 0.12);
+            ctx.stroke();
+            ctx.lineWidth = u * 0.065 * k + 1;
+            ctx.strokeStyle = argbToCss(0xffffffff, k * 250);
+            ctx.stroke();
+            ctx.restore();
+
+            // Crisp twin X-cleave light streaks
             for (let pass = 0; pass < 2; pass++) {
-              ctx.lineWidth = pass === 0 ? u * 0.16 * (1 - p * 0.4) : u * 0.045;
-              ctx.strokeStyle = pass === 0 ? argbToCss(captureColor(), k * 220) : argbToCss(0xffffffff, k * 245);
+              ctx.lineWidth = pass === 0 ? u * 0.16 * (1 - p * 0.45) : u * 0.045;
+              ctx.strokeStyle = pass === 0 ? argbToCss(captureColor(), k * 225) : argbToCss(0xffffffff, k * 250);
               ctx.beginPath();
-              ctx.moveTo(c.x - sz, c.y - sz * 0.85);
-              ctx.lineTo(c.x + sz, c.y + sz * 0.85);
-              ctx.moveTo(c.x + sz, c.y - sz * 0.85);
-              ctx.lineTo(c.x - sz, c.y + sz * 0.85);
+              ctx.moveTo(-sz, -sz * 0.82);
+              ctx.lineTo(sz, sz * 0.82);
+              ctx.moveTo(sz, -sz * 0.82);
+              ctx.lineTo(-sz, sz * 0.82);
               ctx.stroke();
             }
+            ctx.restore();
           } else if (f.kind === 8) {
             // Rook: Seismic Cross-Shockwave shooting across rank & file
             const e = Ease.outCubic(p);
@@ -4359,21 +4511,24 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
 
       const x = cx - pw / 2;
       const y = cy - ph / 2;
-      const rad = ph * 0.3;
+      const rad = ph * 0.34;
 
-      ctx.fillStyle = active ? '#121A1C' : '#0A0E0F';
+      const cg = ctx.createLinearGradient(0, y, 0, y + ph);
+      cg.addColorStop(0, active ? 'rgba(26, 30, 44, 0.94)' : 'rgba(13, 16, 24, 0.88)');
+      cg.addColorStop(1, active ? 'rgba(11, 13, 20, 0.96)' : 'rgba(7, 9, 14, 0.92)');
+      ctx.fillStyle = cg;
       ctx.beginPath();
       ctx.roundRect(x, y, pw, ph, rad);
       ctx.fill();
 
-      ctx.lineWidth = Math.max(1, ph * (active ? 0.07 : 0.04));
-      ctx.strokeStyle = argbToCss(danger ? 0xffff4d4d : accent, active ? 255 : 80);
+      ctx.lineWidth = Math.max(1, ph * (active ? 0.065 : 0.038));
+      ctx.strokeStyle = argbToCss(danger ? 0xffff4d4d : accent, active ? 235 : 75);
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = `700 ${ph * 0.4}px "Noto Sans Thai", system-ui, sans-serif`;
-      ctx.fillStyle = active ? '#B9C4C7' : '#5F6B6E';
+      ctx.fillStyle = active ? '#E4DFD3' : '#647080';
       ctx.fillText(white ? 'ฝ่ายขาว' : 'ฝ่ายดำ', cx - pw * 0.25, cy - ph * 0.03);
 
       if (blink) {
@@ -4386,10 +4541,10 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       if (active && s.moveLimitMs > 0) {
         const f = Ease.clamp01(s.remainingMs / s.moveLimitMs);
         const bh = ph * 0.09;
-        const bl = x + ph * 0.3;
-        const br = x + pw - ph * 0.3;
+        const bl = x + ph * 0.32;
+        const br = x + pw - ph * 0.32;
         const by = y + ph - ph * 0.14;
-        ctx.fillStyle = 'rgba(255,255,255,0.118)';
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
         ctx.fillRect(bl, by - bh / 2, br - bl, bh);
         ctx.fillStyle = argbToCss(danger ? 0xffff4d4d : accent);
         ctx.fillRect(bl, by - bh / 2, (br - bl) * f, bh);
@@ -4505,9 +4660,9 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         s.effectMgr.drawUnderPieces(ctx, selFxStyle, time, now, selPt, now - s.selStart, u, pieceTilt(), skinFxOn());
         if (propsRef.current.showHints) drawHints(time, accent);
         if (propsRef.current.showGuide) drawGuide(time, accent);
-        if (skinFxOn()) drawCheckThreats(time);
+        drawCheckThreats(time);
         drawRings(now);
-        if (skinFxOn()) drawSkinFx(now);
+        drawSkinFx(now);
         if (s.move?.effectStyleId === 0) drawTransformTargetLock(now, time);
         drawPieces(now, time);
         if (propsRef.current.gfxTileRipple ?? true) {

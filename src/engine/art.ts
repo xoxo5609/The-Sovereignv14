@@ -14,8 +14,83 @@ const KINDS: PieceKind[] = ['K', 'Q', 'R', 'B', 'N', 'P'];
 
 class PieceBitmapStore {
   private cache = new Map<string, HTMLImageElement>();
+  private rimCache = new Map<string, HTMLCanvasElement>();
   private loading = false;
   private tumImg: HTMLImageElement | null = null;
+
+  private bakeRimLitSprite(key: string, img: HTMLImageElement, white: boolean): HTMLCanvasElement | null {
+    if (typeof document === 'undefined' || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const octx = out.getContext('2d');
+    if (!octx) return null;
+
+    // 1. Base high-contrast metallic/obsidian piece draw
+    octx.drawImage(img, 0, 0, w, h);
+
+    // 2. Subtle obsidian / burnished-gold directional specular glaze clipped to silhouette
+    octx.save();
+    octx.globalCompositeOperation = 'source-atop';
+    const glaze = octx.createLinearGradient(0, 0, w, h);
+    if (white) {
+      glaze.addColorStop(0, 'rgba(255, 248, 220, 0.22)');
+      glaze.addColorStop(0.42, 'rgba(255, 215, 120, 0.04)');
+      glaze.addColorStop(1, 'rgba(30, 18, 4, 0.24)');
+    } else {
+      glaze.addColorStop(0, 'rgba(175, 205, 255, 0.20)');
+      glaze.addColorStop(0.45, 'rgba(20, 26, 40, 0.08)');
+      glaze.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
+    }
+    octx.fillStyle = glaze;
+    octx.fillRect(0, 0, w, h);
+    octx.restore();
+
+    // 3. Crisp directional rim-light edge mask (top-left warm/cool highlight + subtle right bounce rim)
+    const rimMask = document.createElement('canvas');
+    rimMask.width = w;
+    rimMask.height = h;
+    const rctx = rimMask.getContext('2d');
+    if (rctx) {
+      const dx = Math.max(2, w * 0.022);
+      const dy = Math.max(2, h * 0.022);
+      rctx.drawImage(img, 0, 0, w, h);
+      rctx.globalCompositeOperation = 'destination-out';
+      rctx.drawImage(img, dx, dy, w, h);
+      rctx.globalCompositeOperation = 'source-in';
+      rctx.fillStyle = white ? 'rgba(255, 246, 205, 0.85)' : 'rgba(186, 214, 255, 0.72)';
+      rctx.fillRect(0, 0, w, h);
+
+      octx.save();
+      octx.globalCompositeOperation = 'lighter';
+      octx.drawImage(rimMask, 0, 0, w, h);
+      octx.restore();
+
+      // Secondary opposite-shoulder warm rim catchlight
+      const rim2 = document.createElement('canvas');
+      rim2.width = w;
+      rim2.height = h;
+      const r2ctx = rim2.getContext('2d');
+      if (r2ctx) {
+        r2ctx.drawImage(img, 0, 0, w, h);
+        r2ctx.globalCompositeOperation = 'destination-out';
+        r2ctx.drawImage(img, -dx * 0.85, dy * 0.4, w, h);
+        r2ctx.globalCompositeOperation = 'source-in';
+        r2ctx.fillStyle = white ? 'rgba(255, 212, 118, 0.42)' : 'rgba(240, 198, 116, 0.36)';
+        r2ctx.fillRect(0, 0, w, h);
+
+        octx.save();
+        octx.globalCompositeOperation = 'lighter';
+        octx.drawImage(rim2, 0, 0, w, h);
+        octx.restore();
+      }
+    }
+
+    this.rimCache.set(key, out);
+    return out;
+  }
 
   preload() {
     if (this.loading || typeof Image === 'undefined') return;
@@ -27,6 +102,9 @@ class PieceBitmapStore {
         img.src = `/assets/pieces/${key}.png`;
         img.onload = () => {
           this.cache.set(key, img);
+          if (col === 'gold' || col === 'black') {
+            this.bakeRimLitSprite(key, img, col === 'gold');
+          }
         };
       }
     }
@@ -45,10 +123,14 @@ class PieceBitmapStore {
     return null;
   }
 
-  getForSkin0(white: boolean, kind: PieceKind): HTMLImageElement | null {
+  getForSkin0(white: boolean, kind: PieceKind): HTMLCanvasElement | HTMLImageElement | null {
     const key = `${white ? 'gold' : 'black'}_${kind}`;
+    const rim = this.rimCache.get(key);
+    if (rim) return rim;
     const img = this.cache.get(key);
-    if (img && img.complete && img.naturalWidth > 0) return img;
+    if (img && img.complete && img.naturalWidth > 0) {
+      return this.bakeRimLitSprite(key, img, white) ?? img;
+    }
     return null;
   }
 
@@ -90,58 +172,84 @@ export class PieceArt {
     }
 
     const bmp = skinId === 0 ? PieceBitmaps.getForSkin0(white, kind) : null;
+
+    ctx.save();
+    ctx.translate(0, 0.1);
+    this.drawShadow(ctx, Math.max(0.38, tilt * 0.56), lift);
+    ctx.restore();
+
+    ctx.translate(0, -lift);
+
+    if (fxEnabled) {
+      this.drawSignatureAura(ctx, kind, tilt, glow, pulse, time, accentColor);
+    }
+    this.drawGroundRing(ctx, glow, pulse, accentColor);
+
+    // Subtle atmospheric rim-light halo behind the piece silhouette
+    ctx.save();
+    const rimCol = white ? '255, 224, 138' : '156, 198, 255';
+    const rimAlpha = 0.14 + glow * 0.18;
+    const rg = ctx.createRadialGradient(0, -0.32, 0.05, 0, -0.32, 0.52);
+    rg.addColorStop(0, `rgba(${rimCol}, ${rimAlpha.toFixed(3)})`);
+    rg.addColorStop(0.65, `rgba(${rimCol}, ${(rimAlpha * 0.35).toFixed(3)})`);
+    rg.addColorStop(1, `rgba(${rimCol}, 0)`);
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(0, -0.32, 0.52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    if (rotAngle !== 0) {
+      ctx.translate(0, -0.26);
+      ctx.rotate(rotAngle);
+      ctx.translate(0, 0.26);
+    }
     if (bmp) {
-      ctx.save();
-      ctx.translate(0, 0.1);
-      this.drawShadow(ctx, 0.38, lift);
-      ctx.restore();
-      ctx.translate(0, -lift);
-      if (fxEnabled) {
-        this.drawSignatureAura(ctx, kind, tilt, glow, pulse, time, accentColor);
-      }
-      this.drawGroundRing(ctx, glow, pulse, accentColor);
-      ctx.save();
-      if (rotAngle !== 0) {
-        ctx.translate(0, -0.26);
-        ctx.rotate(rotAngle);
-        ctx.translate(0, 0.26);
-      }
       if (!white && kind === 'N') {
         ctx.scale(-1, 1);
       }
       ctx.drawImage(bmp, -0.5, -0.78, 1.0, 1.0);
-      ctx.restore();
     } else {
-      ctx.save();
-      ctx.translate(0, 0.1);
-      this.drawShadow(ctx, 0.38, lift);
-      ctx.restore();
-      ctx.translate(0, -lift);
-      if (fxEnabled) {
-        this.drawSignatureAura(ctx, kind, tilt, glow, pulse, time, accentColor);
-      }
-      this.drawGroundRing(ctx, glow, pulse, accentColor);
-      ctx.save();
-      if (rotAngle !== 0) {
-        ctx.translate(0, -0.26);
-        ctx.rotate(rotAngle);
-        ctx.translate(0, 0.26);
-      }
       drawProceduralSkinPiece(ctx, skinId === 0 ? 1 : skinId, kind, white);
-      ctx.restore();
     }
+    ctx.restore();
 
     ctx.restore();
   }
 
   private drawShadow(ctx: CanvasRenderingContext2D, tilt: number, lift: number) {
-    const l = Math.max(0, Math.min(1, lift));
-    const s = 1 - 0.22 * l;
-    const a = Math.round(150 * (1 - 0.55 * l));
-    ctx.fillStyle = `rgba(0,0,0,${(a / 255).toFixed(3)})`;
+    const l = Math.max(0, Math.min(1.6, lift));
+    const spread = 1 + 0.22 * l;
+    const coreScale = Math.max(0.55, 1 - 0.18 * l);
+    const sx = 0.05 + 0.06 * l;
+    const sy = 0.07 + 0.04 * l;
+    const alphaCore = Math.max(0.14, 0.62 * (1 - 0.42 * Math.min(1, l)));
+
+    // Soft feathered outer penumbra
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(1, Math.max(0.32, tilt));
+    const outerR = 0.48 * spread;
+    const g = ctx.createRadialGradient(0, 0, 0.04, 0, 0, outerR);
+    g.addColorStop(0, `rgba(0, 0, 0, ${alphaCore.toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(0, 0, 0, ${(alphaCore * 0.52).toFixed(3)})`);
+    g.addColorStop(0.85, `rgba(0, 0, 0, ${(alphaCore * 0.14).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(0.04, 0.06, 0.42 * s, 0.42 * tilt * s, 0, 0, Math.PI * 2);
+    ctx.arc(0, 0, outerR, 0, Math.PI * 2);
     ctx.fill();
+
+    // Tighter contact occlusion shadow when piece rests on marble
+    if (l < 0.35) {
+      const contactA = 0.48 * (1 - l / 0.35);
+      ctx.fillStyle = `rgba(0, 0, 0, ${contactA.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(-0.01, -0.01, 0.31 * coreScale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawSignatureAura(
@@ -754,71 +862,75 @@ export class SciFiDecor {
     const ctx = c.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = '#050708';
+    // Deep atmospheric dark-fantasy / celestial sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#070914');
+    sky.addColorStop(0.45, '#090D18');
+    sky.addColorStop(0.85, '#06070D');
+    sky.addColorStop(1, '#030408');
+    ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
 
-    const r = Math.min(w, h) * 0.068;
-    const dx = 1.5 * r;
-    const dy = Math.sqrt(3) * r;
-    const cols = Math.ceil(w / dx) + 2;
-    const rows = Math.ceil(h / dy) + 2;
+    // Subtle cosmic nebula clouds (deep indigo & warm amber dusk)
+    const neb1 = ctx.createRadialGradient(w * 0.24, h * 0.22, 0, w * 0.24, h * 0.22, Math.max(w, h) * 0.58);
+    neb1.addColorStop(0, 'rgba(62, 74, 145, 0.18)');
+    neb1.addColorStop(0.55, 'rgba(30, 38, 86, 0.08)');
+    neb1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = neb1;
+    ctx.fillRect(0, 0, w, h);
 
-    for (let col = -1; col <= cols; col++) {
-      for (let row = -1; row <= rows; row++) {
-        const cx = col * dx;
-        const cy = row * dy + (col & 1 ? dy / 2 : 0);
-        const shade = Math.abs((col * 7 + row * 13) % 5);
-        const cr = 0x0a + shade * 2;
-        const cg = 0x0e + shade * 3;
-        const cb = 0x0f + shade * 3;
+    const neb2 = ctx.createRadialGradient(w * 0.78, h * 0.72, 0, w * 0.78, h * 0.72, Math.max(w, h) * 0.52);
+    neb2.addColorStop(0, 'rgba(130, 88, 38, 0.14)');
+    neb2.addColorStop(0.55, 'rgba(58, 38, 22, 0.06)');
+    neb2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = neb2;
+    ctx.fillRect(0, 0, w, h);
 
-        this.hexPath(ctx, cx, cy, r * 0.97);
-        ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
-        ctx.fill();
-        ctx.strokeStyle = '#000000';
-        ctx.lineWidth = r * 0.035;
-        ctx.stroke();
-
-        this.hexPath(ctx, cx, cy, r * 0.9);
-        ctx.strokeStyle = '#1A2123';
-        ctx.lineWidth = r * 0.012;
-        ctx.stroke();
-      }
+    // Subtle celestial starfield pinpoints
+    const starCount = Math.min(120, Math.max(45, Math.round((w * h) / 14000)));
+    for (let i = 0; i < starCount; i++) {
+      const sx = (((i * 73 + 19) * 97) % 1000) / 1000 * w;
+      const sy = (((i * 41 + 31) * 89) % 1000) / 1000 * h;
+      const sr = (i % 7 === 0 ? 1.55 : i % 3 === 0 ? 1.05 : 0.68);
+      const sa = (i % 5 === 0 ? 0.55 : 0.25);
+      ctx.fillStyle = i % 4 === 0 ? `rgba(255, 226, 165, ${sa})` : `rgba(205, 224, 255, ${sa})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    const vig = ctx.createRadialGradient(w / 2, h / 2, Math.max(w, h) * 0.1, w / 2, h / 2, Math.max(w, h) * 0.78);
+    // Subtle stone/void floor reflection mist beneath board plane
+    const floorMist = ctx.createRadialGradient(w * 0.5, h * 0.6, 0, w * 0.5, h * 0.6, Math.max(w, h) * 0.62);
+    floorMist.addColorStop(0, 'rgba(22, 26, 40, 0.35)');
+    floorMist.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = floorMist;
+    ctx.fillRect(0, 0, w, h);
+
+    const vig = ctx.createRadialGradient(w / 2, h / 2, Math.max(w, h) * 0.16, w / 2, h / 2, Math.max(w, h) * 0.82);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(0.45, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(0,0,0,0.867)');
+    vig.addColorStop(0.55, 'rgba(2,3,8,0.22)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.88)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
 
     this.bgCanvas = c;
   }
 
-  private hexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = (i * PIF) / 3;
-      const x = cx + r * Math.cos(a);
-      const y = cy + r * Math.sin(a);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-  }
-
   drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, accent: number, t: number) {
     if (this.bgCanvas) {
       ctx.drawImage(this.bgCanvas, 0, 0, w, h);
     } else {
-      ctx.fillStyle = '#050708';
+      ctx.fillStyle = '#05070E';
       ctx.fillRect(0, 0, w, h);
     }
-    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.62);
-    g.addColorStop(0, argbToCss(accent, 46 + 14 * Math.sin(t * 1.6)));
-    g.addColorStop(1, argbToCss(accent, 0));
-    ctx.fillStyle = g;
+
+    // Overhead celestial spotlight & warm-gold / theme ambient lighting bloom
+    const pulse = 0.86 + 0.14 * Math.sin(t * 1.2);
+    const spot = ctx.createRadialGradient(w * 0.5, h * 0.36, 0, w * 0.5, h * 0.45, Math.max(w, h) * 0.64);
+    spot.addColorStop(0, argbToCss(accent, 42 * pulse));
+    spot.addColorStop(0.45, argbToCss(lerpColor(accent, 0xff2b3c70, 0.45), 22 * pulse));
+    spot.addColorStop(1, argbToCss(accent, 0));
+    ctx.fillStyle = spot;
     ctx.fillRect(0, 0, w, h);
   }
 
@@ -840,69 +952,34 @@ export class SciFiDecor {
     ctx.closePath();
   }
 
-  private neonLine(
+  private goldInlayLine(
     ctx: CanvasRenderingContext2D,
     a: Pt,
     b: Pt,
     w: number,
-    accent: number,
-    core: number,
+    goldHi: string,
+    goldMid: string,
+    glowArgb: number,
     k: number
   ) {
+    ctx.save();
     ctx.lineCap = 'round';
-    ctx.strokeStyle = argbToCss(accent, 45 * k);
-    ctx.lineWidth = w * 2.8;
+    ctx.strokeStyle = argbToCss(glowArgb, 48 * k);
+    ctx.lineWidth = w * 2.4;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
 
-    ctx.strokeStyle = argbToCss(accent, 100 * k);
-    ctx.lineWidth = w * 1.6;
-    ctx.stroke();
-
-    ctx.strokeStyle = argbToCss(accent, 235 * k);
+    const lg = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+    lg.addColorStop(0, goldMid);
+    lg.addColorStop(0.5, goldHi);
+    lg.addColorStop(1, goldMid);
+    ctx.strokeStyle = lg;
+    ctx.globalAlpha = Math.max(0.25, Math.min(1, k));
     ctx.lineWidth = w;
     ctx.stroke();
-
-    ctx.strokeStyle = argbToCss(core, 255 * k);
-    ctx.lineWidth = w * 0.36;
-    ctx.stroke();
-  }
-
-  private grille(
-    ctx: CanvasRenderingContext2D,
-    proj: (r: number, c: number) => Pt,
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    unit: number
-  ) {
-    const p0 = proj(y0, x0);
-    const p1 = proj(y0, x1);
-    const p2 = proj(y1, x1);
-    const p3 = proj(y1, x0);
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.lineTo(p1.x, p1.y);
-    ctx.lineTo(p2.x, p2.y);
-    ctx.lineTo(p3.x, p3.y);
-    ctx.closePath();
-    ctx.fillStyle = '#010202';
-    ctx.fill();
-
-    ctx.strokeStyle = '#2E383B';
-    ctx.lineWidth = unit * 0.022;
-    for (let i = 1; i <= 5; i++) {
-      const x = x0 + ((x1 - x0) * i) / 6;
-      const a = proj(y0, x);
-      const b = proj(y1, x);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-    }
+    ctx.restore();
   }
 
   drawFrame(
@@ -916,132 +993,199 @@ export class SciFiDecor {
     topActive: boolean,
     theme: BoardThemeDef = BOARD_THEMES[0]
   ) {
-    const core = lerpColor(accent, 0xffffffff, 0.72);
-    const breathe = 0.88 + 0.12 * Math.sin(t * 2.4);
+    const breathe = 0.88 + 0.12 * Math.sin(t * 2.1);
+    const goldColor = lerpColor(0xffe6ba53, accent, 0.35);
+    const goldBright = lerpColor(goldColor, 0xffffffff, 0.58);
+    const goldDark = lerpColor(goldColor, 0xff2b1e06, 0.52);
+    const goldHiCss = argbToCss(goldBright);
+    const goldMidCss = argbToCss(goldColor);
 
+    const m = 1.02;
+    const cornerCut = 0.92;
+
+    // 1. Soft grounded contact shadow beneath the 3D luxury slab
     if (tiltMix > 0.01) {
-      this.octagon(ctx, proj, 1.0, 0.95, unit * 0.38 * tiltMix);
-      ctx.fillStyle = '#020303';
+      const shOff = unit * 0.62 * tiltMix;
+      ctx.save();
+      this.octagon(ctx, proj, m + 0.14, cornerCut + 0.1, shOff);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
       ctx.fill();
-      ctx.strokeStyle = argbToCss(accent, 80);
-      ctx.lineWidth = unit * 0.04;
+      this.octagon(ctx, proj, m + 0.04, cornerCut + 0.04, shOff * 0.82);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fill();
+      ctx.restore();
+
+      // 2. Extruded 3D plinth depth slab with miter facets & gold lower lip molding
+      const depth = unit * 0.46 * tiltMix;
+      const xs = [-m + cornerCut, 8 + m - cornerCut, 8 + m, 8 + m, 8 + m - cornerCut, -m + cornerCut, -m, -m];
+      const ys = [-m, -m, -m + cornerCut, 8 + m - cornerCut, 8 + m, 8 + m, 8 + m - cornerCut, -m + cornerCut];
+      const topPts = xs.map((x, i) => proj(ys[i], x));
+      const botPts = topPts.map((p) => ({ x: p.x, y: p.y + depth }));
+
+      // Front-facing slab sides (indices 2..6 cover bottom-right, bottom, bottom-left, side bevels)
+      for (let i = 2; i < 7; i++) {
+        const j = (i + 1) % 8;
+        ctx.beginPath();
+        ctx.moveTo(topPts[i].x, topPts[i].y);
+        ctx.lineTo(topPts[j].x, topPts[j].y);
+        ctx.lineTo(botPts[j].x, botPts[j].y);
+        ctx.lineTo(botPts[i].x, botPts[i].y);
+        ctx.closePath();
+        const sideGrad = ctx.createLinearGradient(topPts[i].x, topPts[i].y, botPts[i].x, botPts[i].y);
+        const isFront = i === 4;
+        sideGrad.addColorStop(0, isFront ? '#1D2230' : '#121620');
+        sideGrad.addColorStop(0.55, isFront ? '#0E111A' : '#080A10');
+        sideGrad.addColorStop(1, '#040508');
+        ctx.fillStyle = sideGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+        ctx.lineWidth = Math.max(1, unit * 0.018);
+        ctx.stroke();
+      }
+
+      // Brushed 24k gold trim fillet along the bottom lip of the 3D slab
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 2; i <= 7; i++) {
+        const p = botPts[i % 8];
+        if (i === 2) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = argbToCss(goldColor, 175);
+      ctx.lineWidth = Math.max(1.2, unit * 0.042);
+      ctx.lineJoin = 'round';
       ctx.stroke();
+      ctx.restore();
     }
 
-    const tl = proj(-1.0, -1.0);
-    const br = proj(9.0, 9.0);
-    this.octagon(ctx, proj, 1.0, 0.95);
+    // 3. Top Luxury Marble / Obsidian Bezel Plate
+    const tl = proj(-1.05, -1.05);
+    const br = proj(9.05, 9.05);
+    this.octagon(ctx, proj, m, cornerCut);
     const plateGrad = ctx.createLinearGradient(tl.x, tl.y, br.x, br.y);
     plateGrad.addColorStop(0, theme.frameTop);
     plateGrad.addColorStop(0.35, theme.frameMid);
-    plateGrad.addColorStop(0.7, theme.frameTop);
+    plateGrad.addColorStop(0.68, theme.frameTop);
     plateGrad.addColorStop(1, theme.frameBot);
     ctx.fillStyle = plateGrad;
     ctx.fill();
-    ctx.strokeStyle = argbToCss(lerpColor(accent, 0xff5a666a, 0.6), 190);
-    ctx.lineWidth = unit * 0.03;
+
+    // Subtle luxury marble sheen across the bezel plate
+    const bezelSheen = ctx.createLinearGradient(tl.x, tl.y, br.x, br.y);
+    bezelSheen.addColorStop(0, 'rgba(255, 245, 220, 0.11)');
+    bezelSheen.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
+    bezelSheen.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+    ctx.fillStyle = bezelSheen;
+    ctx.fill();
+
+    // Outer 24k Gold Bevel Rim
+    ctx.strokeStyle = argbToCss(goldDark, 220);
+    ctx.lineWidth = unit * 0.065;
+    ctx.stroke();
+    ctx.strokeStyle = argbToCss(goldColor, 235);
+    ctx.lineWidth = unit * 0.028;
     ctx.stroke();
 
-    // Bevel seam
+    // Inner recessed gold border seam
     this.octagon(ctx, proj, 0.78, 0.72);
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = unit * 0.07;
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.lineWidth = unit * 0.065;
     ctx.stroke();
-    ctx.strokeStyle = '#2E383B';
-    ctx.lineWidth = unit * 0.02;
+    ctx.strokeStyle = argbToCss(goldColor, 130);
+    ctx.lineWidth = unit * 0.018;
     ctx.stroke();
 
-    // Vent grilles
-    this.grille(ctx, proj, 0.9, -0.8, 2.0, -0.52, unit);
-    this.grille(ctx, proj, 6.0, -0.8, 7.1, -0.52, unit);
-    this.grille(ctx, proj, 0.9, 8.52, 2.0, 8.8, unit);
-    this.grille(ctx, proj, 6.0, 8.52, 7.1, 8.8, unit);
-
-    // Corner neon strips
+    // Ornate brushed-gold corner trim inlays
     const o = 0.84;
-    const cw = unit * 0.17;
-    this.neonLine(ctx, proj(-o, 0.18), proj(-o, 0.8), cw, accent, core, breathe);
-    this.neonLine(ctx, proj(-o, 7.2), proj(-o, 7.82), cw, accent, core, breathe);
-    this.neonLine(ctx, proj(8 + o, 0.18), proj(8 + o, 0.8), cw, accent, core, breathe);
-    this.neonLine(ctx, proj(8 + o, 7.2), proj(8 + o, 7.82), cw, accent, core, breathe);
+    const cw = unit * 0.09;
+    this.goldInlayLine(ctx, proj(-o, 0.18), proj(-o, 1.05), cw, goldHiCss, goldMidCss, goldColor, breathe);
+    this.goldInlayLine(ctx, proj(-o, 6.95), proj(-o, 7.82), cw, goldHiCss, goldMidCss, goldColor, breathe);
+    this.goldInlayLine(ctx, proj(8 + o, 0.18), proj(8 + o, 1.05), cw, goldHiCss, goldMidCss, goldColor, breathe);
+    this.goldInlayLine(ctx, proj(8 + o, 6.95), proj(8 + o, 7.82), cw, goldHiCss, goldMidCss, goldColor, breathe);
 
-    // Side bars
-    const bw = unit * 0.13;
-    const kt = topActive ? 1.15 * breathe : 0.42;
-    const kb = bottomActive ? 1.15 * breathe : 0.42;
-    this.neonLine(ctx, proj(-0.86, 2.4), proj(-0.86, 5.6), bw, accent, core, kt);
-    this.neonLine(ctx, proj(8.86, 2.4), proj(8.86, 5.6), bw, accent, core, kb);
+    // Top/Bottom active turn gold crest bars
+    const bw = unit * 0.11;
+    const kt = topActive ? 1.1 * breathe : 0.38;
+    const kb = bottomActive ? 1.1 * breathe : 0.38;
+    this.goldInlayLine(ctx, proj(-0.85, 2.3), proj(-0.85, 5.7), bw, goldHiCss, goldMidCss, accent, kt);
+    this.goldInlayLine(ctx, proj(8.85, 2.3), proj(8.85, 5.7), bw, goldHiCss, goldMidCss, accent, kb);
 
-    // Traveling pulse orb on active player's power rail
-    const railSweep = (Math.sin(t * 2.8) * 0.5 + 0.5);
-    const activeRailR = topActive ? -0.86 : bottomActive ? 8.86 : null;
+    // Traveling warm gold gleam along active turn bar
+    const railSweep = Math.sin(t * 2.2) * 0.5 + 0.5;
+    const activeRailR = topActive ? -0.85 : bottomActive ? 8.85 : null;
     if (activeRailR !== null) {
-      const pulsePt = proj(activeRailR, 2.5 + railSweep * 3.0);
-      ctx.fillStyle = argbToCss(accent, 95);
+      const pulsePt = proj(activeRailR, 2.4 + railSweep * 3.2);
+      ctx.fillStyle = argbToCss(goldColor, 95);
       ctx.beginPath();
-      ctx.arc(pulsePt.x, pulsePt.y, unit * 0.16, 0, Math.PI * 2);
+      ctx.arc(pulsePt.x, pulsePt.y, unit * 0.14, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = argbToCss(core, 240);
+      ctx.fillStyle = argbToCss(goldBright, 240);
       ctx.beginPath();
-      ctx.arc(pulsePt.x, pulsePt.y, unit * 0.06, 0, Math.PI * 2);
+      ctx.arc(pulsePt.x, pulsePt.y, unit * 0.052, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Corner power nodes on inner frame corners
+    // Gold diamond filigree rivets on inner bezel corners
     const cornerPts = [proj(-0.46, -0.46), proj(-0.46, 8.46), proj(8.46, -0.46), proj(8.46, 8.46)];
     for (let i = 0; i < cornerPts.length; i++) {
       const np = cornerPts[i];
-      const nodePulse = 0.7 + 0.3 * Math.sin(t * 2.5 + i * 1.4);
-      ctx.fillStyle = argbToCss(accent, 55 * nodePulse);
+      const nodePulse = 0.72 + 0.28 * Math.sin(t * 2.2 + i * 1.4);
+      const r = unit * 0.075;
+      ctx.fillStyle = argbToCss(goldColor, 185 * nodePulse);
       ctx.beginPath();
-      ctx.arc(np.x, np.y, unit * 0.11, 0, Math.PI * 2);
+      ctx.moveTo(np.x, np.y - r);
+      ctx.lineTo(np.x + r, np.y);
+      ctx.lineTo(np.x, np.y + r);
+      ctx.lineTo(np.x - r, np.y);
+      ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = argbToCss(core, 210 * nodePulse);
+      ctx.fillStyle = argbToCss(goldBright, 220 * nodePulse);
       ctx.beginPath();
-      ctx.arc(np.x, np.y, unit * 0.036, 0, Math.PI * 2);
+      ctx.arc(np.x, np.y, unit * 0.025, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Inner recess
-    const m = 0.24;
-    const a = proj(-m, -m);
-    const b = proj(-m, 8 + m);
-    const d = proj(8 + m, 8 + m);
-    const e = proj(8 + m, -m);
+    // Inner Recessed Gold Fillet surrounding the 8x8 marble playing surface
+    const innerM = 0.21;
+    const a = proj(-innerM, -innerM);
+    const b = proj(-innerM, 8 + innerM);
+    const d = proj(8 + innerM, 8 + innerM);
+    const e = proj(8 + innerM, -innerM);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.lineTo(d.x, d.y);
     ctx.lineTo(e.x, e.y);
     ctx.closePath();
-    ctx.fillStyle = '#020304';
+    ctx.fillStyle = '#05060A';
     ctx.fill();
-    ctx.strokeStyle = argbToCss(accent, 40);
-    ctx.lineWidth = unit * 0.09;
+    ctx.strokeStyle = argbToCss(goldDark, 180);
+    ctx.lineWidth = unit * 0.085;
     ctx.stroke();
-    ctx.strokeStyle = argbToCss(accent, 150);
-    ctx.lineWidth = unit * 0.03;
+    ctx.strokeStyle = argbToCss(goldColor, 225);
+    ctx.lineWidth = unit * 0.028;
     ctx.stroke();
 
-    // Carbon tick marks
-    ctx.strokeStyle = '#1B2325';
-    ctx.lineWidth = unit * 0.016;
+    // Fine gold engraved coordinate tick markers
+    ctx.strokeStyle = argbToCss(goldColor, 72);
+    ctx.lineWidth = unit * 0.014;
     ctx.beginPath();
     for (let i = 0; i <= 16; i++) {
-      const s = -0.2 + i * 0.5;
-      const t0 = proj(-0.21, s);
+      const s = -0.15 + i * 0.51875;
+      const t0 = proj(-0.18, s);
       const t1 = proj(-0.06, s);
       ctx.moveTo(t0.x, t0.y);
       ctx.lineTo(t1.x, t1.y);
-      const u0 = proj(8.21, s);
+      const u0 = proj(8.18, s);
       const u1 = proj(8.06, s);
       ctx.moveTo(u0.x, u0.y);
       ctx.lineTo(u1.x, u1.y);
-      const l0 = proj(s, -0.21);
+      const l0 = proj(s, -0.18);
       const l1 = proj(s, -0.06);
       ctx.moveTo(l0.x, l0.y);
       ctx.lineTo(l1.x, l1.y);
-      const r0 = proj(s, 8.21);
+      const r0 = proj(s, 8.18);
       const r1 = proj(s, 8.06);
       ctx.moveTo(r0.x, r0.y);
       ctx.lineTo(r1.x, r1.y);

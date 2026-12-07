@@ -5,18 +5,21 @@ function makeBodyGrad(
   ctx: CanvasRenderingContext2D,
   skin: PieceSkinDef,
   white: boolean,
-  w = 0.4
+  w = 0.42
 ): CanvasGradient {
-  const g = ctx.createLinearGradient(-w, -0.75, w, 0.14);
+  const g = ctx.createLinearGradient(-w, -0.78, w, 0.16);
   if (white) {
     g.addColorStop(0, '#FFFFFF');
-    g.addColorStop(0.32, skin.whitePrimary);
-    g.addColorStop(0.85, skin.whiteSecondary);
+    g.addColorStop(0.22, skin.whitePrimary);
+    g.addColorStop(0.58, skin.whiteSecondary);
+    g.addColorStop(0.84, skin.whitePrimary);
     g.addColorStop(1, skin.whiteSecondary);
   } else {
-    g.addColorStop(0, skin.blackPrimary);
-    g.addColorStop(0.5, skin.blackSecondary);
-    g.addColorStop(1, '#040507');
+    g.addColorStop(0, '#6B778D');
+    g.addColorStop(0.18, skin.blackPrimary);
+    g.addColorStop(0.55, skin.blackSecondary);
+    g.addColorStop(0.86, '#04060A');
+    g.addColorStop(1, '#1E2636');
   }
   return g;
 }

@@ -78,15 +78,15 @@ export const BOARD_THEMES: readonly BoardThemeDef[] = [
   {
     id: 3,
     key: 'olympus_marble',
-    name: 'หินอ่อนโอลิมปัส',
-    enName: 'OLYMPUS MARBLE',
-    desc: 'หินอ่อนขาวลายแร่ ตัดเทอร์ควอยซ์เข้ม',
-    accent: 0xff38bdf8,
-    lightTile: 0xfff1f5f9,
-    darkTile: 0xff284652,
-    frameTop: '#273D47',
-    frameMid: '#121E24',
-    frameBot: '#091014',
+    name: 'หินอ่อนรอยัลโกลด์',
+    enName: 'SOVEREIGN MARBLE',
+    desc: 'หินอ่อนงาช้างตัดออบซิเดียน ขอบทองคำ 24K',
+    accent: 0xffe6ba53,
+    lightTile: 0xfff2ede2,
+    darkTile: 0xff171b26,
+    frameTop: '#282E3D',
+    frameMid: '#0F131C',
+    frameBot: '#06080E',
     pattern: 'marble',
     lightCoordDarkInk: true,
   },
@@ -425,7 +425,8 @@ export function formatSeconds(s: number): string {
 export const APP_VERSION = '2.5-rules';
 export const EFFECT_STYLE_COUNT = 5;
 
-const STORAGE_KEY = 'sovereign_settings_v1';
+const LEGACY_STORAGE_KEY = 'sovereign_settings_v1';
+const STORAGE_KEY = 'sovereign_settings_v2';
 
 export interface SettingsState {
   boardTheme: number;
@@ -462,15 +463,15 @@ export interface SettingsState {
 }
 
 const DEFAULT_SETTINGS: SettingsState = {
-  boardTheme: 0,
+  boardTheme: 3,
   classicTheme: false,
-  perspective: false,
+  perspective: true,
   hints: true,
   guide: false,
   shake: true,
   particles: true,
   pieceFx: true,
-  captureTransform: true,
+  captureTransform: false,
   intro: true,
   sound: true,
   volume: 80,
@@ -482,7 +483,7 @@ const DEFAULT_SETTINGS: SettingsState = {
   pieceColorBlack: 2, // black
   pieceGlow: true,
   glowColorBlack: 0, // blue
-  glowColorWhite: 2, // green
+  glowColorWhite: 4, // gold
   fideRules: false,
   effectStyle: 0,
   effectStyleWhite: 0,
@@ -504,15 +505,32 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
 function loadState(): SettingsState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) {
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (!legacyRaw) return { ...DEFAULT_SETTINGS };
+      const legacy = JSON.parse(legacyRaw) as Partial<SettingsState>;
+      return {
+        ...DEFAULT_SETTINGS,
+        fideRules: Boolean(legacy.fideRules),
+        sound: legacy.sound ?? DEFAULT_SETTINGS.sound,
+        volume: clampInt(legacy.volume, 0, 100, DEFAULT_SETTINGS.volume),
+        timerOn: Boolean(legacy.timerOn),
+        moveSeconds: clampInt(legacy.moveSeconds, TIME_MIN_SEC, TIME_MAX_SEC, DEFAULT_SETTINGS.moveSeconds),
+        intro: legacy.intro ?? DEFAULT_SETTINGS.intro,
+        hints: legacy.hints ?? DEFAULT_SETTINGS.hints,
+        guide: Boolean(legacy.guide),
+        shake: legacy.shake ?? DEFAULT_SETTINGS.shake,
+        particles: legacy.particles ?? DEFAULT_SETTINGS.particles,
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<SettingsState>;
     const merged: SettingsState = { ...DEFAULT_SETTINGS, ...parsed };
     merged.boardTheme =
       parsed.boardTheme !== undefined
-        ? clampInt(parsed.boardTheme, 0, BOARD_THEME_COUNT - 1, 0)
+        ? clampInt(parsed.boardTheme, 0, BOARD_THEME_COUNT - 1, DEFAULT_SETTINGS.boardTheme)
         : parsed.classicTheme
           ? 1
-          : 0;
+          : DEFAULT_SETTINGS.boardTheme;
     merged.classicTheme = merged.boardTheme === 1;
     merged.pieceSkinWhite = clampInt(parsed.pieceSkinWhite, 0, PIECE_SKIN_COUNT - 1, 0);
     merged.pieceSkinBlack = clampInt(parsed.pieceSkinBlack, 0, PIECE_SKIN_COUNT - 1, 0);
@@ -524,7 +542,7 @@ function loadState(): SettingsState {
       merged.pieceColorBlack = (merged.pieceColorWhite + 1) % PIECE_COLOR_COUNT;
     }
     merged.glowColorBlack = clampInt(parsed.glowColorBlack, 0, GLOW_COLORS.length - 1, 0);
-    merged.glowColorWhite = clampInt(parsed.glowColorWhite, 0, GLOW_COLORS.length - 1, 2);
+    merged.glowColorWhite = clampInt(parsed.glowColorWhite, 0, GLOW_COLORS.length - 1, 4);
     const legacyEffect = clampInt(parsed.effectStyle, 0, EFFECT_STYLE_COUNT - 1, 0);
     merged.effectStyleWhite =
       parsed.effectStyleWhite !== undefined
