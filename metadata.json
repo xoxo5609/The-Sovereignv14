@@ -1,0 +1,6 @@
+{
+  "name": "The Sovereign",
+  "description": "เกมหมากรุกสไตล์ไซไฟนีออน บนกระดาน 2.5D พร้อมเอฟเฟกต์แสง เล่น 2 คนในเครื่องเดียวหรือเล่นกับบอทออฟไลน์ 3 ระดับ",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

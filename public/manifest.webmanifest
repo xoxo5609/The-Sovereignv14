@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "The Sovereign",
+  "short_name": "Sovereign",
+  "description": "เกมหมากรุกสไตล์ไซไฟนีออน บนกระดาน 2.5D พร้อมเอฟเฟกต์แสง เล่น 2 คนในเครื่องเดียวหรือเล่นกับบอทออฟไลน์ 3 ระดับ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#020303",
+  "background_color": "#020303",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
