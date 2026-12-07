@@ -5,6 +5,7 @@ import {
   TileRippleManager,
   drawArenaBackdrop,
   drawCriticalEdgeVignette,
+  drawForegroundCelestialDust,
   drawPieceMetallicSheen,
   drawPieceSheenUnderlay,
 } from '../engine/boardGraphics';
@@ -2132,13 +2133,21 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           Q: 18,
           K: 19,
         };
+        const stdDyingMap: Record<PieceKind, DyingFxMode> = {
+          P: 'slice',
+          N: 'crush',
+          B: 'slice',
+          R: 'shatter',
+          Q: 'slice',
+          K: 'cleave',
+        };
         s.dying.push({
           piece: victim,
           r: victimR,
           c: victimC,
           start: now,
-          dur: isExec ? 540 : victim.kind === 'K' && skinFxOn() ? 450 : 340,
-          fxMode: isExec ? dyingModeMap[m.piece.kind] : 'normal',
+          dur: isExec ? 540 : victim.kind === 'K' ? 450 : 340,
+          fxMode: isExec ? dyingModeMap[m.piece.kind] : stdDyingMap[m.piece.kind],
           variant: m.variant,
         });
 
@@ -3011,7 +3020,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         }
       }
 
-      // Subtle polished marble surface reflection across the 8x8 playing grid
+      // Subtle polished marble surface reflection & animated overhead gallery spotlight sweep across the 8x8 grid
       const qTL = vp(0, 0);
       const qTR = vp(0, 8);
       const qBR = vp(8, 8);
@@ -3026,13 +3035,19 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       ctx.clip();
 
       const gloss = ctx.createLinearGradient(qTL.x, qTL.y, qBR.x, qBR.y);
-      gloss.addColorStop(0, 'rgba(255, 248, 232, 0.11)');
-      gloss.addColorStop(0.28, 'rgba(255, 255, 255, 0.03)');
-      gloss.addColorStop(0.46, 'rgba(255, 255, 255, 0)');
-      gloss.addColorStop(0.68, 'rgba(255, 255, 255, 0.025)');
-      gloss.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+      const sheenShift = 0.03 * Math.sin(time * 0.45);
+      gloss.addColorStop(0, 'rgba(255, 248, 232, 0.13)');
+      gloss.addColorStop(0.28 + sheenShift, 'rgba(255, 255, 255, 0.045)');
+      gloss.addColorStop(0.46 + sheenShift, 'rgba(255, 255, 255, 0)');
+      gloss.addColorStop(0.68, 'rgba(255, 255, 255, 0.03)');
+      gloss.addColorStop(1, 'rgba(0, 0, 0, 0.16)');
       ctx.fillStyle = gloss;
       ctx.fillRect(Math.min(qTL.x, qBL.x) - 4, qTL.y - 4, Math.max(qTR.x, qBR.x) - Math.min(qTL.x, qBL.x) + 8, qBR.y - qTL.y + 8);
+
+      // Subtle inner gold perimeter hairline reflection
+      ctx.strokeStyle = argbToCss(lerpColor(0xffe6ba53, accent, 0.4), 95);
+      ctx.lineWidth = Math.max(1, s.unitPx * 0.025);
+      ctx.stroke();
       ctx.restore();
     };
 
@@ -4324,6 +4339,41 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       const sheenOn = propsRef.current.gfxPieceSheen ?? true;
       const quality = gfxQuality();
       const checkedKingNow = s.fideRules && !s.gameOver && inCheck(s.turnWhite);
+      const activePat = boardThemeOf(s.themeTargetId).pattern;
+      const glossySurface = activePat === 'marble' || activePat === 'frost' || activePat === 'jade' || activePat === 'pharaoh' || activePat === 'ivory';
+
+      // Planar surface reflections on polished marble/stone squares (clipped cleanly inside the 8x8 grid)
+      if (glossySurface && tilt < 0.94 && quality >= 1 && dustFade > 0.05) {
+        const qTL = vp(0, 0);
+        const qTR = vp(0, 8);
+        const qBR = vp(8, 8);
+        const qBL = vp(8, 0);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(qTL.x, qTL.y);
+        ctx.lineTo(qTR.x, qTR.y);
+        ctx.lineTo(qBR.x, qBR.y);
+        ctx.lineTo(qBL.x, qBL.y);
+        ctx.closePath();
+        ctx.clip();
+
+        for (const item of items) {
+          if ((item.dyingProgress ?? 0) > 0 || item.alpha < 0.25) continue;
+          s.art.drawSurfaceReflection(
+            ctx,
+            item.piece.kind,
+            item.piece.white,
+            item.x,
+            item.y,
+            item.size,
+            tilt,
+            item.lift,
+            item.alpha * dustFade,
+            item.rotAngle ?? 0
+          );
+        }
+        ctx.restore();
+      }
 
       for (const item of items) {
         if (dustFade <= 0) break;
@@ -4681,6 +4731,9 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           skinFxOn()
         );
         if (propsRef.current.particlesEnabled) s.particles.draw(ctx);
+        if (propsRef.current.gfxArenaBackdrop ?? true) {
+          drawForegroundCelestialDust(ctx, w, h, accent, time, quality);
+        }
 
         ctx.restore();
 

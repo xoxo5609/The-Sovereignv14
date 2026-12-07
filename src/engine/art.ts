@@ -218,23 +218,65 @@ export class PieceArt {
     ctx.restore();
   }
 
+  drawSurfaceReflection(
+    ctx: CanvasRenderingContext2D,
+    kind: PieceKind,
+    white: boolean,
+    cx: number,
+    cy: number,
+    size: number,
+    tilt: number,
+    lift: number,
+    alpha: number,
+    rotAngle = 0,
+    skinOverride?: number
+  ) {
+    if (tilt >= 0.94 || alpha <= 0.08 || size <= 2) return;
+    const heightFade = Math.max(0, 1 - lift * 0.72);
+    const refAlpha = alpha * heightFade * 0.16;
+    if (refAlpha <= 0.01) return;
+
+    const skinId = skinOverride !== undefined ? skinOverride : Prefs.pieceSkin(white);
+    const bmp = skinId === 0 ? PieceBitmaps.getForSkin0(white, kind) : null;
+    if (!bmp) return;
+
+    ctx.save();
+    ctx.translate(cx, cy + size * (0.14 + lift * 0.12));
+    ctx.scale(size * 0.96, -size * 0.38);
+    ctx.globalAlpha *= refAlpha;
+
+    // Soft radial fade mask via vertical clip region so reflection dissolves naturally into marble
+    ctx.beginPath();
+    ctx.ellipse(0, -0.18, 0.56, 0.58, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    if (rotAngle !== 0) {
+      ctx.rotate(-rotAngle);
+    }
+    if (!white && kind === 'N') {
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(bmp, -0.5, -0.78, 1.0, 1.0);
+    ctx.restore();
+  }
+
   private drawShadow(ctx: CanvasRenderingContext2D, tilt: number, lift: number) {
     const l = Math.max(0, Math.min(1.6, lift));
-    const spread = 1 + 0.22 * l;
-    const coreScale = Math.max(0.55, 1 - 0.18 * l);
-    const sx = 0.05 + 0.06 * l;
-    const sy = 0.07 + 0.04 * l;
-    const alphaCore = Math.max(0.14, 0.62 * (1 - 0.42 * Math.min(1, l)));
+    const spread = 1 + 0.24 * l;
+    const coreScale = Math.max(0.54, 1 - 0.18 * l);
+    const sx = 0.06 + 0.07 * l;
+    const sy = 0.08 + 0.045 * l;
+    const alphaCore = Math.max(0.14, 0.65 * (1 - 0.42 * Math.min(1, l)));
 
-    // Soft feathered outer penumbra
+    // Soft feathered outer penumbra angled away from upper-left celestial spotlight
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(1, Math.max(0.32, tilt));
-    const outerR = 0.48 * spread;
+    const outerR = 0.5 * spread;
     const g = ctx.createRadialGradient(0, 0, 0.04, 0, 0, outerR);
     g.addColorStop(0, `rgba(0, 0, 0, ${alphaCore.toFixed(3)})`);
-    g.addColorStop(0.55, `rgba(0, 0, 0, ${(alphaCore * 0.52).toFixed(3)})`);
-    g.addColorStop(0.85, `rgba(0, 0, 0, ${(alphaCore * 0.14).toFixed(3)})`);
+    g.addColorStop(0.52, `rgba(0, 0, 0, ${(alphaCore * 0.54).toFixed(3)})`);
+    g.addColorStop(0.84, `rgba(0, 0, 0, ${(alphaCore * 0.15).toFixed(3)})`);
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -243,7 +285,7 @@ export class PieceArt {
 
     // Tighter contact occlusion shadow when piece rests on marble
     if (l < 0.35) {
-      const contactA = 0.48 * (1 - l / 0.35);
+      const contactA = 0.52 * (1 - l / 0.35);
       ctx.fillStyle = `rgba(0, 0, 0, ${contactA.toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(-0.01, -0.01, 0.31 * coreScale, 0, Math.PI * 2);

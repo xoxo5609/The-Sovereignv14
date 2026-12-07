@@ -533,3 +533,42 @@ export function drawCriticalEdgeVignette(
   ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }
+
+export function drawForegroundCelestialDust(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  accent: number,
+  time: number,
+  quality: GfxQuality
+) {
+  if (quality === 0) return;
+  const count = quality === 2 ? 14 : 7;
+  const warmGold = lerpColor(accent, 0xffffe6a8, 0.5);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < count; i++) {
+    const m = ARENA_MOTES[i];
+    const py = ((m.ny - time * (m.speed * 1.45) + i * 0.17) % 1 + 1) % 1;
+    const px = m.nx + Math.sin(time * 0.35 + m.phase * 1.3) * (m.drift * 1.6);
+    const fade = Math.sin(py * Math.PI);
+    const twinkle = 0.5 + 0.5 * Math.sin(time * 1.3 + m.phase);
+    const alpha = fade * twinkle * (quality === 2 ? 42 : 28);
+    if (alpha <= 1.5) continue;
+
+    const x = px * w;
+    const y = py * h;
+    const r = m.size * 2.2;
+    const col = i % 3 === 0 ? 0xffe2eeff : warmGold;
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
+    rg.addColorStop(0, argbToCss(col, alpha));
+    rg.addColorStop(0.45, argbToCss(col, alpha * 0.35));
+    rg.addColorStop(1, argbToCss(col, 0));
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
