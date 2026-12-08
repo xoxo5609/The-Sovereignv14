@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Bot, History, Info, Play, Settings, Users, Volume2, VolumeX } from 'lucide-react';
+import { Bluetooth, Bot, History, Info, Play, RefreshCw, Settings, Users, Volume2, VolumeX } from 'lucide-react';
 import { APP_VERSION, Prefs, SettingsState, argbToCss } from '../engine/prefs';
 import { lerpColor, withAlpha } from '../engine/fx';
 import { Sfx, SfxId } from '../engine/sfx';
@@ -11,9 +11,12 @@ interface MainMenuProps {
   historyCount: number;
   /** Short description of an unfinished game (null = none). */
   resumeLabel?: string | null;
+  onlineResumeLabel?: string | null;
   onResume?: () => void;
+  onOnlineResume?: () => void;
   onLocal: () => void;
   onBot: () => void;
+  onBluetooth: () => void;
   onSettings: () => void;
   onAbout: () => void;
   onOpenHistory: () => void;
@@ -71,9 +74,12 @@ export function MainMenu({
   settings,
   historyCount,
   resumeLabel,
+  onlineResumeLabel,
   onResume,
+  onOnlineResume,
   onLocal,
   onBot,
+  onBluetooth,
   onSettings,
   onAbout,
   onOpenHistory,
@@ -138,12 +144,21 @@ export function MainMenu({
           }}
         >
           <div className="flex flex-col gap-2.5">
+            {onlineResumeLabel && onOnlineResume && (
+              <NeonButton
+                label={onlineResumeLabel}
+                icon={<RefreshCw className="w-[18px] h-[18px]" />}
+                accent={accent}
+                primary
+                onClick={onOnlineResume}
+              />
+            )}
             {resumeLabel && onResume && (
               <NeonButton
                 label={resumeLabel}
                 icon={<Play className="w-[18px] h-[18px]" />}
                 accent={accent}
-                primary
+                primary={!onlineResumeLabel}
                 onClick={onResume}
               />
             )}
@@ -151,7 +166,7 @@ export function MainMenu({
               label="เล่น 2 คนในเครื่องเดียว"
               icon={<Users className="w-[18px] h-[18px]" />}
               accent={accent}
-              primary={!resumeLabel}
+              primary={!resumeLabel && !onlineResumeLabel}
               onClick={onLocal}
             />
             <NeonButton
@@ -159,6 +174,12 @@ export function MainMenu({
               icon={<Bot className="w-[18px] h-[18px]" />}
               accent={accent}
               onClick={onBot}
+            />
+            <NeonButton
+              label="เล่นผ่านบลูทูธ"
+              icon={<Bluetooth className="w-[18px] h-[18px]" />}
+              accent={accent}
+              onClick={onBluetooth}
             />
             <div className="grid grid-cols-2 gap-2">
               <NeonButton

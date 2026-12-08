@@ -183,10 +183,22 @@ export function AboutScreen({ accent, onBack }: { accent: number; onBack: () => 
             </div>
           </Card>
 
+          <SectionTitle text="เล่นผ่านบลูทูธ (Nearby Connections)" accent={accent} />
+          <Card accent={accent}>
+            <div className="text-[13px] text-white space-y-1.5 leading-relaxed">
+              <p>
+                • ใช้ <span className="font-bold">Google Nearby Connections API</span> เพื่อเชื่อมต่อแบบ 1 ต่อ 1 ระหว่างโทรศัพท์ 2 เครื่องแบบออฟไลน์ 100% โดยไม่ผ่านเซิร์ฟเวอร์กลางและไม่ใช้อินเทอร์เน็ต
+              </p>
+              <p>
+                • สิทธิ์ที่แอปขอ (<span className="font-bold">บลูทูธ / อุปกรณ์ใกล้เคียง</span> และ <span className="font-bold">ตำแหน่งที่ตั้ง</span> สำหรับ Android 11 ลงมา) ใช้สำหรับค้นหาและจับคู่เครื่องเพื่อนรอบข้างเท่านั้น ไม่มีการเก็บหรือส่งข้อมูลตำแหน่งออกนอกเครื่อง
+              </p>
+            </div>
+          </Card>
+
           <SectionTitle text="ข้อมูลทางเทคนิค" accent={accent} />
           <Card accent={accent}>
-            <KvRow k="แพลตฟอร์ม" v="Web (HTML5 Canvas / React)" />
-            <KvRow k="ภาษา" v="TypeScript" />
+            <KvRow k="แพลตฟอร์ม" v="Web / Android APK (Capacitor)" />
+            <KvRow k="ภาษา" v="TypeScript / Java" />
             <KvRow
               k="กราฟิก"
               v="กระดานและเอฟเฟกต์วาดด้วยโค้ด (2.5D Canvas) ตัวหมากเรนเดอร์ 3D"

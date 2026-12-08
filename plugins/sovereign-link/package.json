@@ -1,0 +1,16 @@
+{
+  "name": "sovereign-link",
+  "version": "1.0.0",
+  "description": "Offline P2P Bluetooth/Nearby Connections Capacitor plugin for The Sovereign",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

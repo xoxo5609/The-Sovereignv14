@@ -67,8 +67,29 @@ function validUndo(u: unknown): u is SavedUndo {
   );
 }
 
-/** Validates untrusted JSON (corrupted / old-version storage) before the board is allowed to use it. */
-function validate(g: unknown): g is SavedGame {
+function validOnlineMeta(m: unknown): boolean {
+  if (m === undefined) return true;
+  if (typeof m !== 'object' || m === null) return false;
+  const o = m as Record<string, unknown>;
+  return (
+    (o.role === 'host' || o.role === 'guest') &&
+    typeof o.sessionId === 'string' &&
+    o.sessionId.length > 0 &&
+    o.sessionId.length <= 64 &&
+    typeof o.peerName === 'string' &&
+    o.peerName.length > 0 &&
+    o.peerName.length <= 32 &&
+    typeof o.codeHash === 'string' &&
+    o.codeHash.length >= 8 &&
+    o.codeHash.length <= 128 &&
+    typeof o.roomTag === 'string' &&
+    o.roomTag.length >= 4 &&
+    o.roomTag.length <= 32
+  );
+}
+
+/** Validates untrusted JSON (corrupted / old-version storage / network snapshot) before the board is allowed to use it. */
+export function validateSavedGame(g: unknown): g is SavedGame {
   if (typeof g !== 'object' || g === null) return false;
   const o = g as SavedGame;
   if (o.v !== 1) return false;
@@ -77,7 +98,9 @@ function validate(g: unknown): g is SavedGame {
   if (typeof o.flipped !== 'boolean' || typeof o.turnWhite !== 'boolean') return false;
   if (!Object.values(BotLevel).includes(o.botLevel)) return false;
   if (!validRights(o.castleRights) || !validSq(o.epTarget) || !validSq(o.lastFrom) || !validSq(o.lastTo)) return false;
-  if (!Number.isInteger(o.plies) || o.plies < 1) return false;
+  if (!validOnlineMeta(o.online)) return false;
+  const minPlies = o.online ? 0 : 1;
+  if (!Number.isInteger(o.plies) || o.plies < minPlies) return false;
   if (!Number.isInteger(o.halfmove) || o.halfmove < 0) return false;
   if (!Array.isArray(o.posHistory) || o.posHistory.length < 1 || !o.posHistory.every((k) => typeof k === 'string')) {
     return false;
@@ -103,7 +126,7 @@ export const SavedGameStore = {
       const raw = localStorage.getItem(KEY);
       if (!raw) return null;
       const parsed: unknown = JSON.parse(raw);
-      if (validate(parsed)) return parsed;
+      if (validateSavedGame(parsed)) return parsed;
       localStorage.removeItem(KEY);
       return null;
     } catch {

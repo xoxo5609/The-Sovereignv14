@@ -110,11 +110,15 @@ export function HistoryModal({
               const headline =
                 loser === null
                   ? 'เสมอ'
-                  : rec.local
-                    ? `${!loser ? 'ฝ่ายขาว' : 'ฝ่ายดำ'} ชนะ`
-                    : loser !== rec.p1White
-                      ? 'คุณชนะบอท'
-                      : 'บอทชนะ';
+                  : rec.online
+                    ? loser !== rec.p1White
+                      ? 'คุณชนะ'
+                      : `${rec.peerName || 'เพื่อน'} ชนะ`
+                    : rec.local
+                      ? `${!loser ? 'ฝ่ายขาว' : 'ฝ่ายดำ'} ชนะ`
+                      : loser !== rec.p1White
+                        ? 'คุณชนะบอท'
+                        : 'บอทชนะ';
 
               return (
                 <button
@@ -130,7 +134,7 @@ export function HistoryModal({
                     <div className="flex items-center gap-2">
                       <span className="text-[14px] font-bold text-white">{headline}</span>
                       <span className="text-[11px] text-[#8E999B]">
-                        • {rec.local ? '2 ผู้เล่น' : 'VS บอท'} • {rec.fide ? 'FIDE' : 'Sovereign'}
+                        • {rec.online ? `บลูทูธ (${rec.peerName || 'เพื่อน'})` : rec.local ? '2 ผู้เล่น' : 'VS บอท'} • {rec.fide ? 'FIDE' : 'Sovereign'}
                       </span>
                     </div>
                     <div className="text-[12px] text-[#A8B4B7] truncate mt-0.5">{reason}</div>

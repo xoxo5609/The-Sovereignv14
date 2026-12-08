@@ -26,6 +26,11 @@ import { SettingsScreen } from './components/SettingsScreen';
 import { SplashScreen } from './components/SplashScreen';
 import { CapturedStrip, TacticalSidebar } from './components/TacticalSidebar';
 import { AppearanceModal, AppearanceTab } from './components/ThemeSkinSelector';
+import { ConnectionTestScreen } from './components/ConnectionTestScreen';
+import { OnlineDisconnectOverlay } from './components/OnlineDisconnectOverlay';
+import { OnlineGameMenu } from './components/OnlineGameMenu';
+import { OnlineLobby } from './components/OnlineLobby';
+import { OnlineStatusBar } from './components/OnlineStatusBar';
 import { PieceBitmaps } from './engine/art';
 import { BotEngine } from './engine/bot';
 import { withAlpha } from './engine/fx';
@@ -34,6 +39,10 @@ import { SavedGameStore } from './engine/saveGame';
 import { BOARD_THEMES, Prefs, SettingsState, accentOf, argbToCss } from './engine/prefs';
 import { Music } from './engine/music';
 import { Sfx, SfxId } from './engine/sfx';
+import { getDefaultTransport } from './net/nativeTransport';
+import { OnlineStore, PendingOnlineSessionRecord } from './net/onlineStore';
+import { MovePayload } from './net/protocol';
+import { OnlineSession, OnlineSessionSnapshot } from './net/session';
 import {
   BOT_LEVEL_THAI,
   BoardMatchState,
@@ -99,10 +108,21 @@ export default function App() {
 
   // Unfinished game that can be resumed from the menu / the game being resumed right now
   const [savedGame, setSavedGame] = useState<SavedGame | null>(() => SavedGameStore.load());
+  const [pendingOnlineRec, setPendingOnlineRec] = useState<PendingOnlineSessionRecord | null>(() =>
+    OnlineStore.loadSessionRecord()
+  );
   const [resumeGame, setResumeGame] = useState<SavedGame | null>(null);
   const [drawNotice, setDrawNotice] = useState<string | null>(null);
   // Starting a new game would overwrite the unfinished one -> ask first
   const [pendingStart, setPendingStart] = useState<(() => void) | null>(null);
+
+  // Bluetooth P2P online multiplayer state
+  const [onlineSession] = useState<OnlineSession>(() => new OnlineSession(getDefaultTransport()));
+  const [onlineSnap, setOnlineSnap] = useState<OnlineSessionSnapshot>(() => onlineSession.getSnapshot());
+  const [onlineMode, setOnlineMode] = useState(false);
+  const [onlineLocalWhite, setOnlineLocalWhite] = useState(true);
+  const [onlineMenuOpen, setOnlineMenuOpen] = useState(false);
+  const [settingsReturnScreen, setSettingsReturnScreen] = useState<'MENU' | 'GAME'>('MENU');
 
   // In-game HUD & modals
   const [statusText, setStatusText] = useState('♙  ฝ่ายขาวถึงตาเดิน');
@@ -122,6 +142,7 @@ export default function App() {
   const botTimerRef = useRef<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const tabHiddenRef = useRef(false);
+  const lastMovePayloadRef = useRef<MovePayload | null>(null);
 
   useEffect(() => {
     PieceBitmaps.preload();
@@ -153,17 +174,28 @@ export default function App() {
     boardRef.current?.setBotThinking(false);
   }, []);
 
-  // Background music: loops on the menu / settings / about screens, silent during a game
+  // Background music: loops on the menu / settings / about / online lobby screens, silent during a game
   useEffect(() => {
-    const musicScreen = screen === 'MENU' || screen === 'SETTINGS' || screen === 'ABOUT';
+    const musicScreen =
+      screen === 'MENU' ||
+      screen === 'SETTINGS' ||
+      screen === 'ABOUT' ||
+      screen === 'ONLINE_LOBBY';
     Music.sync(musicScreen && settings.sound, settings.volume);
   }, [screen, settings.sound, settings.volume]);
 
+  const onlinePaused =
+    onlineMode &&
+    (onlineSnap.phase === 'PAUSED_DISCONNECTED' ||
+      onlineSnap.countdownSec > 0 ||
+      screen === 'SETTINGS' ||
+      onlineMenuOpen);
+
   // Sync timer pause state whenever dialogs or visibility change
   useEffect(() => {
-    const paused = confirmMode !== null || appearanceOpen || tabHiddenRef.current;
+    const paused = confirmMode !== null || appearanceOpen || tabHiddenRef.current || onlinePaused;
     boardRef.current?.setTimerPaused(paused);
-  }, [confirmMode, appearanceOpen]);
+  }, [confirmMode, appearanceOpen, onlinePaused]);
 
   useEffect(() => {
     const onVis = () => {
@@ -172,12 +204,17 @@ export default function App() {
         Sfx.stopAll();
       } else {
         lastTickRef.current = performance.now();
+        if (onlineMode) {
+          void onlineSession.onAppResume();
+        }
       }
-      boardRef.current?.setTimerPaused(document.hidden || confirmMode !== null || appearanceOpen);
+      boardRef.current?.setTimerPaused(
+        document.hidden || confirmMode !== null || appearanceOpen || onlinePaused
+      );
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [confirmMode, appearanceOpen]);
+  }, [confirmMode, appearanceOpen, onlinePaused, onlineMode, onlineSession]);
 
   // Total play-time clock while in GAME
   useEffect(() => {
@@ -189,6 +226,7 @@ export default function App() {
         confirmMode !== null ||
         appearanceOpen ||
         tabHiddenRef.current ||
+        onlinePaused ||
         boardRef.current?.isGameOver() === true;
       if (!paused) {
         elapsedRef.current += now - lastTickRef.current;
@@ -197,7 +235,7 @@ export default function App() {
       lastTickRef.current = now;
     }, 500);
     return () => window.clearInterval(id);
-  }, [screen, confirmMode, appearanceOpen, gameKey]);
+  }, [screen, confirmMode, appearanceOpen, onlinePaused, gameKey]);
 
   const resetElapsed = useCallback(() => {
     elapsedRef.current = 0;
@@ -209,25 +247,149 @@ export default function App() {
     cancelBotWork();
     setSetupOpen(false);
     setAppearanceOpen(false);
+    setOnlineMenuOpen(false);
     setPromoWhite(null);
     setGameOverResult(null);
     setReportOpen(false);
     setConfirmMode(null);
     setMobileLogOpen(false);
     setDrawNotice(null);
+    setOnlineMode(false);
+    setSettingsReturnScreen('MENU');
     setSavedGame(SavedGameStore.load());
+    setPendingOnlineRec(OnlineStore.loadSessionRecord());
     refreshHistory();
     setScreen('MENU');
   }, [cancelBotWork, refreshHistory]);
+
+  const startOnlineGame = useCallback(
+    (localWhite: boolean, fide: boolean, resume: SavedGame | null = null) => {
+      cancelBotWork();
+      setBotMode(false);
+      setOnlineMode(true);
+      setOnlineLocalWhite(localWhite);
+      setBotPlayerWhite(localWhite);
+      setBoardThemeInGame(Prefs.get().boardTheme);
+      setAppearanceOpen(false);
+      setOnlineMenuOpen(false);
+      setSetupOpen(false);
+      setHistoryOpen(false);
+      setMenuReportRecord(null);
+      setPromoWhite(null);
+      setGameOverResult(null);
+      setReportOpen(false);
+      setConfirmMode(null);
+      setMobileLogOpen(false);
+      setDrawNotice(null);
+      setMatchState(INITIAL_MATCH_STATE);
+      lastMovePayloadRef.current = null;
+      resetElapsed();
+      setResumeGame(resume);
+      setActiveFide(resume ? resume.fide : fide);
+      if (resume) {
+        elapsedRef.current = resume.elapsedMs;
+        setElapsedMs(resume.elapsedMs);
+      } else {
+        SavedGameStore.clear();
+        setSavedGame(null);
+      }
+      setGameKey((k) => k + 1);
+      setScreen('GAME');
+    },
+    [cancelBotWork, resetElapsed]
+  );
+
+  // Attach OnlineSession callbacks
+  useEffect(() => {
+    onlineSession.setCallbacks({
+      onStateChange: (snap) => {
+        setOnlineSnap(snap);
+      },
+      onStartMatch: (cfg, localWhite, resumed) => {
+        const existing = resumed ? OnlineStore.loadSavedOnlineGame() : null;
+        startOnlineGame(localWhite, cfg.fide, existing);
+      },
+      onIncomingMove: (move) => {
+        const res = boardRef.current?.applyRemoteMove(move);
+        if (res?.ok) {
+          lastMovePayloadRef.current = move;
+          return res;
+        }
+        return { ok: false, key: '' };
+      },
+      onApplySnapshot: (game) => {
+        if (!boardRef.current) return false;
+        boardRef.current.loadSnapshot(game);
+        setActiveFide(game.fide);
+        return true;
+      },
+      onGetResumeState: () => ({
+        plies: boardRef.current?.getPlies() ?? 0,
+        posKey: boardRef.current?.getPositionKey() ?? '',
+        lastMove: lastMovePayloadRef.current,
+      }),
+      onGetSnapshot: () => {
+        if (!boardRef.current) return null;
+        return {
+          v: 1,
+          savedAt: Date.now(),
+          botLevel: BotLevel.MEDIUM,
+          elapsedMs: elapsedRef.current,
+          ...boardRef.current.getSnapshot(),
+          online: onlineSession.getSavedMeta() ?? undefined,
+        };
+      },
+      onRemoteUndo: () => {
+        return boardRef.current?.applyRemoteUndo() ?? false;
+      },
+      onRemoteDrawAccepted: () => {
+        boardRef.current?.agreeDraw();
+      },
+      onRemoteResign: (resignWhite) => {
+        boardRef.current?.resign(resignWhite);
+      },
+      onRemoteRematchAccepted: (cfg, localWhite) => {
+        setOnlineLocalWhite(localWhite);
+        setBotPlayerWhite(localWhite);
+        setActiveFide(cfg.fide);
+        setGameOverResult(null);
+        setReportOpen(false);
+        lastMovePayloadRef.current = null;
+        boardRef.current?.setSidesSwapped(localWhite);
+        boardRef.current?.setFideRules(cfg.fide);
+        boardRef.current?.newGame();
+        resetElapsed();
+      },
+      onConfigSynced: (cfg, localWhite) => {
+        setOnlineLocalWhite(localWhite);
+        setBotPlayerWhite(localWhite);
+        setActiveFide(cfg.fide);
+        boardRef.current?.setSidesSwapped(localWhite);
+        boardRef.current?.setFideRules(cfg.fide);
+      },
+      onPersistNeeded: (meta, cfg) => {
+        OnlineStore.saveSessionRecord({
+          meta,
+          savedAt: Date.now(),
+          hostWhite: cfg.hostWhite,
+          fide: cfg.fide,
+          moveSeconds: cfg.moveSeconds,
+        });
+        setPendingOnlineRec(OnlineStore.loadSessionRecord());
+      },
+    });
+  }, [onlineSession, resetElapsed, startOnlineGame]);
 
   const startGame = useCallback(
     (isBot: boolean, playerWhite: boolean, level: BotLevel, resume: SavedGame | null = null) => {
       cancelBotWork();
       setBotMode(isBot);
+      setOnlineMode(false);
       setBotPlayerWhite(playerWhite);
       setBotLevel(level);
       setBoardThemeInGame(Prefs.get().boardTheme);
       setAppearanceOpen(false);
+      setOnlineMenuOpen(false);
       setSetupOpen(false);
       setHistoryOpen(false);
       setMenuReportRecord(null);
@@ -257,9 +419,13 @@ export default function App() {
   const handleStatus = useCallback(
     (msg: string) => {
       const icon = msg.startsWith('ฝ่ายขาว') ? '♙' : '♟';
-      setStatusText(botMode ? `${icon}  ${msg}  •  บอท ${BOT_LEVEL_THAI[botLevel]}` : `${icon}  ${msg}`);
+      if (onlineMode) {
+        setStatusText(`${icon}  ${msg}  •  VS ${onlineSnap.peerName || 'เพื่อน'}`);
+      } else {
+        setStatusText(botMode ? `${icon}  ${msg}  •  บอท ${BOT_LEVEL_THAI[botLevel]}` : `${icon}  ${msg}`);
+      }
     },
-    [botMode, botLevel]
+    [botMode, botLevel, onlineMode, onlineSnap.peerName]
   );
 
   const handleGameEnd = useCallback(
@@ -274,16 +440,22 @@ export default function App() {
           b.getMoveLog(),
           res,
           b.getFideRules(),
-          !botMode,
-          botPlayerWhite,
-          elapsedRef.current
+          !botMode && !onlineMode,
+          onlineMode ? onlineLocalWhite : botPlayerWhite,
+          elapsedRef.current,
+          onlineMode ? { online: true, peerName: onlineSnap.peerName || 'เพื่อน' } : undefined
         );
         setLastRecord(rec);
         refreshHistory();
       }
+      if (onlineMode) {
+        OnlineStore.clearAll();
+        setSavedGame(null);
+        setPendingOnlineRec(null);
+      }
       setGameOverResult(res);
     },
-    [botMode, botPlayerWhite, cancelBotWork, refreshHistory]
+    [botMode, botPlayerWhite, cancelBotWork, onlineLocalWhite, onlineMode, onlineSnap.peerName, refreshHistory]
   );
 
   const handlePersist = useCallback(
@@ -298,9 +470,10 @@ export default function App() {
         botLevel,
         elapsedMs: elapsedRef.current,
         ...part,
+        online: onlineMode ? onlineSession.getSavedMeta() ?? undefined : undefined,
       });
     },
-    [botLevel]
+    [botLevel, onlineMode, onlineSession]
   );
 
   const offerDraw = useCallback(() => {
@@ -381,10 +554,42 @@ export default function App() {
     }
   }, [botMode, botPlayerWhite, botLevel]);
 
-  const resigningWhite = botMode ? botPlayerWhite : boardRef.current?.turnIsWhite() ?? true;
+  const resigningWhite = onlineMode
+    ? onlineLocalWhite
+    : botMode
+      ? botPlayerWhite
+      : boardRef.current?.turnIsWhite() ?? true;
   const resigningSideName = resigningWhite ? 'ฝ่ายขาว' : 'ฝ่ายดำ';
 
-  const backdropRunning = screen === 'SPLASH' || screen === 'SETTINGS' || screen === 'ABOUT';
+  const offlineSavedGame = savedGame && !savedGame.online ? savedGame : null;
+  const onlineSavedRec: PendingOnlineSessionRecord | null =
+    pendingOnlineRec ??
+    (savedGame?.online
+      ? {
+          meta: savedGame.online,
+          savedAt: savedGame.savedAt,
+          hostWhite: savedGame.online.role === 'host' ? savedGame.playerWhite : !savedGame.playerWhite,
+          fide: savedGame.fide,
+          moveSeconds: 0,
+        }
+      : null);
+
+  const resumePendingOnline = useCallback(() => {
+    if (!onlineSavedRec) return;
+    const savedBoard = OnlineStore.loadSavedOnlineGame();
+    const localWhite =
+      onlineSavedRec.meta.role === 'host' ? onlineSavedRec.hostWhite : !onlineSavedRec.hostWhite;
+    void onlineSession.resumeFromSaved(onlineSavedRec.meta, settings.displayName, {
+      hostWhite: onlineSavedRec.hostWhite,
+      fide: onlineSavedRec.fide,
+      moveSeconds: onlineSavedRec.moveSeconds,
+      rev: 0,
+    });
+    startOnlineGame(localWhite, onlineSavedRec.fide, savedBoard);
+  }, [onlineSavedRec, onlineSession, settings.displayName, startOnlineGame]);
+
+  const backdropRunning =
+    screen === 'SPLASH' || screen === 'SETTINGS' || screen === 'ABOUT' || screen === 'ONLINE_LOBBY';
 
   const topSeatWhite = matchState.flipped;
   const whiteAdv = matchState.materialDiff > 0 ? matchState.materialDiff : 0;
@@ -408,14 +613,18 @@ export default function App() {
           accent={accent}
           settings={settings}
           historyCount={historyRecords.length}
+          onlineResumeLabel={
+            onlineSavedRec ? `กลับเข้าเกมออนไลน์ที่ค้างอยู่ (${onlineSavedRec.meta.peerName})` : null
+          }
           resumeLabel={
-            savedGame
-              ? `เล่นต่อเกมที่ค้างไว้ (${savedGame.botMode ? 'กับบอท' : '2 คน'} • ${savedGame.plies} ตา)`
+            offlineSavedGame
+              ? `เล่นต่อเกมที่ค้างไว้ (${offlineSavedGame.botMode ? 'กับบอท' : '2 คน'} • ${offlineSavedGame.plies} ตา)`
               : null
           }
+          onOnlineResume={resumePendingOnline}
           onResume={() => {
             const g = SavedGameStore.load();
-            if (!g) {
+            if (!g || g.online) {
               setSavedGame(null);
               return;
             }
@@ -423,11 +632,17 @@ export default function App() {
           }}
           onLocal={() => {
             const go = () => startGame(false, true, BotLevel.MEDIUM);
-            if (savedGame) setPendingStart(() => go);
+            if (offlineSavedGame) setPendingStart(() => go);
             else go();
           }}
           onBot={() => setSetupOpen(true)}
-          onSettings={() => setScreen('SETTINGS')}
+          onBluetooth={() => {
+            setScreen('ONLINE_LOBBY');
+          }}
+          onSettings={() => {
+            setSettingsReturnScreen('MENU');
+            setScreen('SETTINGS');
+          }}
           onAbout={() => setScreen('ABOUT')}
           onOpenHistory={() => {
             refreshHistory();
@@ -497,10 +712,48 @@ export default function App() {
       )}
 
       {screen === 'SETTINGS' && (
-        <SettingsScreen settings={settings} onBack={() => setScreen('MENU')} />
+        <SettingsScreen
+          settings={settings}
+          backLabel={settingsReturnScreen === 'GAME' ? 'กลับเข้าเกม' : 'กลับ'}
+          onBack={() => setScreen(settingsReturnScreen)}
+          onlinePendingLabel={
+            onlineSavedRec ? `เกมออนไลน์ค้างอยู่กับ: ${onlineSavedRec.meta.peerName}` : null
+          }
+          onOnlineReconnect={onlineSavedRec ? resumePendingOnline : undefined}
+          onOnlineClearPending={() => {
+            OnlineStore.clearAll();
+            setSavedGame(SavedGameStore.load());
+            setPendingOnlineRec(null);
+          }}
+          onOpenBluetoothSettings={() => void onlineSession.transport.openBluetoothSettings()}
+          onOpenConnectionTest={() => {
+            void onlineSession.resetToIdle().then(() => setScreen('CONNECTION_TEST'));
+          }}
+        />
       )}
 
       {screen === 'ABOUT' && <AboutScreen accent={accent} onBack={() => setScreen('MENU')} />}
+
+      {screen === 'ONLINE_LOBBY' && (
+        <OnlineLobby
+          accent={accent}
+          settings={settings}
+          session={onlineSession}
+          snap={onlineSnap}
+          onBack={() => {
+            void onlineSession.resetToIdle();
+            setScreen('MENU');
+          }}
+        />
+      )}
+
+      {screen === 'CONNECTION_TEST' && (
+        <ConnectionTestScreen
+          accent={accent}
+          transport={onlineSession.transport}
+          onBack={() => setScreen('SETTINGS')}
+        />
+      )}
 
       {screen === 'GAME' && (
         <div
@@ -598,6 +851,16 @@ export default function App() {
               </button>
             </div>
 
+            {/* Online status bar */}
+            {onlineMode && (
+              <OnlineStatusBar
+                accent={accent}
+                snap={onlineSnap}
+                localWhite={onlineLocalWhite}
+                onOpenMenu={() => setOnlineMenuOpen(true)}
+              />
+            )}
+
             {/* Mobile-only compact player & captured strip (Top side) */}
             <div className="lg:hidden w-full max-w-[780px] mx-auto px-2 pt-1">
               <div
@@ -637,14 +900,23 @@ export default function App() {
                 key={gameKey}
                 ref={boardRef}
                 botMode={botMode}
-                playerWhite={botPlayerWhite}
+                remoteMode={onlineMode}
+                playerWhite={onlineMode ? onlineLocalWhite : botPlayerWhite}
                 initialClassicTheme={boardThemeInGame === 1}
                 initialBoardTheme={boardThemeInGame}
                 initialPerspective={settings.perspective}
                 initialFideRules={activeFide}
                 resumeFrom={resumeGame}
                 onPersist={handlePersist}
-                moveLimitMs={settings.timerOn ? settings.moveSeconds * 1000 : 0}
+                moveLimitMs={
+                  onlineMode
+                    ? onlineSnap.config.moveSeconds > 0
+                      ? onlineSnap.config.moveSeconds * 1000
+                      : 0
+                    : settings.timerOn
+                      ? settings.moveSeconds * 1000
+                      : 0
+                }
                 showHints={settings.hints}
                 showGuide={settings.guide}
                 shakeEnabled={settings.shake}
@@ -669,6 +941,23 @@ export default function App() {
                 onPromotionNeeded={(white) => setPromoWhite(white)}
                 onPromotionClosed={() => setPromoWhite(null)}
                 onMatchState={setMatchState}
+                onMoveCommitted={(m) => {
+                  if (!onlineMode) return;
+                  const payload: MovePayload = {
+                    ply: m.ply,
+                    from: m.from,
+                    to: m.to,
+                    promo: m.promo,
+                    key: m.key,
+                    thinkMs: m.thinkMs,
+                    auto: m.auto,
+                  };
+                  lastMovePayloadRef.current = payload;
+                  onlineSession.sendCommittedMove(payload);
+                }}
+                onRemoteTurnOverdue={() => {
+                  if (onlineMode) onlineSession.requestSnapshotIfTurnOverdue();
+                }}
               />
             </div>
 
@@ -757,12 +1046,13 @@ export default function App() {
                   <span>{matchState.perspective ? 'มุมมองบน' : 'มุมมอง 2.5D'}</span>
                 </button>
 
-                {/* Undo + New Game + Resign share responsive grid on desktop, 2nd row on small mobile */}
+                {/* Undo + New Game + Draw + Resign */}
                 <button
                   type="button"
                   disabled={!matchState.canUndo}
                   onClick={() => {
-                    boardRef.current?.undoMove();
+                    if (onlineMode) onlineSession.requestUndo();
+                    else boardRef.current?.undoMove();
                   }}
                   style={{
                     borderColor: matchState.canUndo ? argbToCss(withAlpha(accent, 155)) : 'rgba(255,255,255,0.1)',
@@ -774,31 +1064,40 @@ export default function App() {
                   }`}
                 >
                   <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>ย้อนตา</span>
+                  <span>{onlineMode ? 'ขอย้อนตา' : 'ย้อนตา'}</span>
                 </button>
+
+                {!onlineMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      Sfx.play(SfxId.CLICK);
+                      if (botMode) cancelBotWork();
+                      setPromoWhite(null);
+                      setGameOverResult(null);
+                      boardRef.current?.newGame();
+                      resetElapsed();
+                    }}
+                    style={{
+                      borderColor: argbToCss(withAlpha(accent, 155)),
+                    }}
+                    className="hud-glass hidden sm:flex h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
+                    <span>เกมใหม่</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={() => {
-                    Sfx.play(SfxId.CLICK);
-                    if (botMode) cancelBotWork();
-                    setPromoWhite(null);
-                    setGameOverResult(null);
-                    boardRef.current?.newGame();
-                    resetElapsed();
+                    if (onlineMode) {
+                      Sfx.play(SfxId.CLICK);
+                      onlineSession.offerDraw();
+                    } else {
+                      offerDraw();
+                    }
                   }}
-                  style={{
-                    borderColor: argbToCss(withAlpha(accent, 155)),
-                  }}
-                  className="hud-glass hidden sm:flex h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-2 transition-all hover:brightness-110 active:scale-95 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
-                  <span>เกมใหม่</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={offerDraw}
                   style={{
                     borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
@@ -826,12 +1125,13 @@ export default function App() {
               </div>
 
               {/* Mobile-only 2nd row for Undo / New Game / Draw / Resign */}
-              <div className="grid grid-cols-4 gap-1.5 sm:hidden">
+              <div className={`grid gap-1.5 sm:hidden ${onlineMode ? 'grid-cols-3' : 'grid-cols-4'}`}>
                 <button
                   type="button"
                   disabled={!matchState.canUndo}
                   onClick={() => {
-                    boardRef.current?.undoMove();
+                    if (onlineMode) onlineSession.requestUndo();
+                    else boardRef.current?.undoMove();
                   }}
                   style={{
                     borderColor: matchState.canUndo ? argbToCss(withAlpha(accent, 155)) : 'rgba(255,255,255,0.1)',
@@ -843,31 +1143,40 @@ export default function App() {
                   }`}
                 >
                   <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>ย้อนตา</span>
+                  <span>{onlineMode ? 'ขอย้อนตา' : 'ย้อนตา'}</span>
                 </button>
+
+                {!onlineMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      Sfx.play(SfxId.CLICK);
+                      if (botMode) cancelBotWork();
+                      setPromoWhite(null);
+                      setGameOverResult(null);
+                      boardRef.current?.newGame();
+                      resetElapsed();
+                    }}
+                    style={{
+                      borderColor: argbToCss(withAlpha(accent, 155)),
+                    }}
+                    className="hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
+                    <span>เกมใหม่</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={() => {
-                    Sfx.play(SfxId.CLICK);
-                    if (botMode) cancelBotWork();
-                    setPromoWhite(null);
-                    setGameOverResult(null);
-                    boardRef.current?.newGame();
-                    resetElapsed();
+                    if (onlineMode) {
+                      Sfx.play(SfxId.CLICK);
+                      onlineSession.offerDraw();
+                    } else {
+                      offerDraw();
+                    }
                   }}
-                  style={{
-                    borderColor: argbToCss(withAlpha(accent, 155)),
-                  }}
-                  className="hud-glass h-[42px] rounded-[11px] border text-[12px] font-bold text-[#F5F2EB] px-1 transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
-                  <span>เกมใหม่</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={offerDraw}
                   style={{
                     borderColor: argbToCss(withAlpha(accent, 155)),
                   }}
@@ -934,13 +1243,18 @@ export default function App() {
           accent={accent}
           title="กลับสู่เมนูหลัก?"
           message={
-            matchState.plies > 0 && !matchState.gameOver
-              ? 'เกมจะถูกบันทึกไว้ และเล่นต่อได้จากเมนูหลัก'
-              : 'กลับไปที่เมนูหลัก'
+            onlineMode
+              ? 'หากออกตอนนี้ ระบบจะแจ้งเพื่อนว่าคุณออกจากห้อง'
+              : matchState.plies > 0 && !matchState.gameOver
+                ? 'เกมจะถูกบันทึกไว้ และเล่นต่อได้จากเมนูหลัก'
+                : 'กลับไปที่เมนูหลัก'
           }
           confirmLabel="กลับเมนู"
           cancelLabel="เล่นต่อ"
-          onConfirm={goMenu}
+          onConfirm={() => {
+            if (onlineMode) void onlineSession.leaveMatch();
+            goMenu();
+          }}
           onCancel={() => setConfirmMode(null)}
         />
       )}
@@ -953,9 +1267,14 @@ export default function App() {
           confirmLabel="ยอมแพ้"
           cancelLabel="เล่นต่อ"
           onConfirm={() => {
-            const side = botMode ? botPlayerWhite : boardRef.current?.turnIsWhite() ?? true;
+            const side = onlineMode
+              ? onlineLocalWhite
+              : botMode
+                ? botPlayerWhite
+                : boardRef.current?.turnIsWhite() ?? true;
             setConfirmMode(null);
             if (botMode) cancelBotWork();
+            if (onlineMode) onlineSession.sendResign(side);
             boardRef.current?.resign(side);
           }}
           onCancel={() => setConfirmMode(null)}
@@ -1002,19 +1321,69 @@ export default function App() {
         />
       )}
 
+      {/* Online Disconnect Overlay & Online Game Menu */}
+      {screen === 'GAME' && onlineMode && (
+        <>
+          <OnlineDisconnectOverlay
+            accent={accent}
+            snap={onlineSnap}
+            onReconnect={() => void onlineSession.reconnectNow()}
+            onOpenBluetoothSettings={() => void onlineSession.transport.openBluetoothSettings()}
+            onOpenAppSettings={() => void onlineSession.transport.openAppSettings()}
+            onOpenGameSettings={() => {
+              setSettingsReturnScreen('GAME');
+              setScreen('SETTINGS');
+            }}
+            onSaveAndExit={goMenu}
+            onLeaveAndDelete={() => {
+              OnlineStore.clearAll();
+              void onlineSession.leaveMatch();
+              goMenu();
+            }}
+          />
+          <OnlineGameMenu
+            accent={accent}
+            open={onlineMenuOpen}
+            snap={onlineSnap}
+            canUndo={matchState.canUndo}
+            onClose={() => setOnlineMenuOpen(false)}
+            onReconnect={() => void onlineSession.reconnectNow()}
+            onOpenBluetoothSettings={() => void onlineSession.transport.openBluetoothSettings()}
+            onRequestSwap={() => onlineSession.requestSwapSides()}
+            onRequestUndo={() => onlineSession.requestUndo()}
+            onOfferDraw={() => onlineSession.offerDraw()}
+            onRequestConfig={(patch) => onlineSession.requestConfigChange(patch)}
+            onResign={() => setConfirmMode('RESIGN')}
+            onOpenGameSettings={() => {
+              setSettingsReturnScreen('GAME');
+              setScreen('SETTINGS');
+            }}
+            onLeave={() => setConfirmMode('LEAVE')}
+            onRespondIncoming={(ok) => onlineSession.respondIncomingRequest(ok)}
+          />
+        </>
+      )}
+
       {/* Game Over Modal */}
       {screen === 'GAME' && gameOverResult && (
         <GameOverModal
           accent={accent}
           result={gameOverResult}
           onAgain={() => {
+            if (onlineMode) {
+              onlineSession.requestRematch();
+              return;
+            }
             if (botMode) cancelBotWork();
             setGameOverResult(null);
             setReportOpen(false);
             boardRef.current?.newGame();
             resetElapsed();
           }}
-          onMenu={goMenu}
+          onMenu={() => {
+            if (onlineMode) void onlineSession.leaveMatch();
+            goMenu();
+          }}
           onReport={lastRecord ? () => setReportOpen(true) : undefined}
         />
       )}

@@ -40,7 +40,7 @@ jobs:
 
       - name: Install Capacitor & setup Android project
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save --legacy-peer-deps @capacitor/cli@^9 @capacitor/android@^9
           if [ ! -f capacitor.config.json ]; then
             node -e "require('fs').writeFileSync('capacitor.config.json', JSON.stringify({ appId: 'com.sovereign.chess', appName: 'The Sovereign', webDir: 'dist', server: { androidScheme: 'https' } }, null, 2))"
           fi

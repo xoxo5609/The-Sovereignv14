@@ -15,13 +15,17 @@ import { NeonButton } from './MainMenu';
 
 function seatName(rec: GameRecord, white: boolean): string {
   const colour = white ? 'ขาว' : 'ดำ';
-  const who = rec.local
+  const who = rec.online
     ? white === rec.p1White
-      ? 'Player 01'
-      : 'Player 02'
-    : white === rec.p1White
       ? 'คุณ'
-      : 'บอท';
+      : rec.peerName || 'เพื่อน'
+    : rec.local
+      ? white === rec.p1White
+        ? 'Player 01'
+        : 'Player 02'
+      : white === rec.p1White
+        ? 'คุณ'
+        : 'บอท';
   return `${who} (${colour})`;
 }
 

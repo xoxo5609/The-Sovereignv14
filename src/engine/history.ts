@@ -25,7 +25,9 @@ function isValidRecord(r: unknown): r is GameRecord {
     END_KINDS.has(o.kind) &&
     typeof o.side === 'number' &&
     typeof o.p1White === 'boolean' &&
-    Array.isArray(o.moves)
+    Array.isArray(o.moves) &&
+    (o.online === undefined || typeof o.online === 'boolean') &&
+    (o.peerName === undefined || typeof o.peerName === 'string')
   );
 }
 
@@ -68,7 +70,8 @@ export const GameHistory = {
     fide: boolean,
     local: boolean,
     humanWhite: boolean,
-    durationMs: number
+    durationMs: number,
+    onlineOpts?: { online?: boolean; peerName?: string }
   ): GameRecord {
     const p1White = local ? this.getP1WhiteNext() : humanWhite;
     const rec: GameRecord = {
@@ -80,6 +83,7 @@ export const GameHistory = {
       side: res.side === true ? 1 : res.side === false ? 0 : -1,
       p1White,
       moves: [...moves],
+      ...(onlineOpts?.online ? { online: true, peerName: onlineOpts.peerName } : {}),
     };
     if (moves.length >= MIN_MOVES_TO_SAVE) {
       const list = this.load();
@@ -90,7 +94,9 @@ export const GameHistory = {
     return rec;
   },
   previous(rec: GameRecord): GameRecord[] {
-    return this.load().filter((g) => g.endedAt !== rec.endedAt && g.local === rec.local);
+    return this.load().filter(
+      (g) => g.endedAt !== rec.endedAt && g.local === rec.local && Boolean(g.online) === Boolean(rec.online)
+    );
   },
   swapSeats(rec: GameRecord): GameRecord {
     const swapped: GameRecord = { ...rec, p1White: !rec.p1White };

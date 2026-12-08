@@ -166,10 +166,25 @@ export interface ChessBoardHandle {
   isGameOver: () => boolean;
   turnIsWhite: () => boolean;
   getFideRules: () => boolean;
+  applyRemoteMove: (move: {
+    from: [number, number];
+    to: [number, number];
+    promo?: PieceKind;
+    thinkMs?: number;
+    auto?: boolean;
+  }) => { ok: boolean; key: string };
+  applyRemoteUndo: () => boolean;
+  getSnapshot: () => SavedGamePart;
+  loadSnapshot: (game: SavedGame) => void;
+  setSidesSwapped: (localIsWhite: boolean) => void;
+  setFideRules: (fide: boolean) => void;
+  getPositionKey: () => string;
+  getPlies: () => number;
 }
 
 export interface ChessBoardProps {
   botMode: boolean;
+  remoteMode?: boolean;
   playerWhite: boolean;
   initialClassicTheme: boolean;
   initialBoardTheme?: number;
@@ -204,6 +219,16 @@ export interface ChessBoardProps {
   resumeFrom?: SavedGame | null;
   /** Called after every completed move with the data needed to resume; null = nothing to resume. */
   onPersist?: (game: SavedGamePart | null) => void;
+  onMoveCommitted?: (move: {
+    from: [number, number];
+    to: [number, number];
+    promo?: PieceKind;
+    ply: number;
+    key: string;
+    thinkMs: number;
+    auto: boolean;
+  }) => void;
+  onRemoteTurnOverdue?: () => void;
 }
 
 // Persistent across games just like companion object { private var bottomBlack = true }
@@ -245,6 +270,27 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     thinkAcc: 0,
     lastThinkNow: 0,
     autoPlaying: false,
+    remoteApplying: false,
+    remoteThinkMs: 0,
+    remoteAuto: false,
+    remoteOverdueSent: false,
+    pendingLocalPromoBase: null as {
+      fr: number;
+      fc: number;
+      r: number;
+      c: number;
+      thinkMs: number;
+      auto: boolean;
+    } | null,
+    pendingLocalCommit: null as {
+      fr: number;
+      fc: number;
+      r: number;
+      c: number;
+      promo?: PieceKind;
+      thinkMs: number;
+      auto: boolean;
+    } | null,
 
     chaseOrder: [] as [number, number][],
     chaseSideKey: null as boolean | null,
@@ -978,13 +1024,10 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     );
   };
 
-  const persistGame = () => {
-    const cb = propsRef.current.onPersist;
-    if (!cb) return;
+  const buildSavedPart = (): SavedGamePart => {
     const s = stRef.current;
-    if (s.gameOver || s.plies < 1) return;
     const sq = (v: [number, number] | null): [number, number] | null => (v ? [v[0], v[1]] : null);
-    cb({
+    return {
       botMode: propsRef.current.botMode,
       playerWhite: propsRef.current.playerWhite,
       fide: s.fideRules,
@@ -1018,7 +1061,15 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         capturedByWhite: [...u.capturedByWhite],
         capturedByBlack: [...u.capturedByBlack],
       })),
-    });
+    };
+  };
+
+  const persistGame = () => {
+    const cb = propsRef.current.onPersist;
+    if (!cb) return;
+    const s = stRef.current;
+    if (s.gameOver || (!propsRef.current.remoteMode && s.plies < 1)) return;
+    cb(buildSavedPart());
   };
 
   const endTurn = (captured: Piece | null, moverWhite: boolean) => {
@@ -1108,6 +1159,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     // Position history -> threefold repetition and the 50-move rule (checkmate / stalemate take priority above)
     const posKey = currentKey();
     s.posHistory.push(posKey);
+    s.remoteOverdueSent = false;
     if (!ended) {
       let reps = 0;
       for (const k of s.posHistory) if (k === posKey) reps++;
@@ -1131,6 +1183,20 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         thinkMs: s.pendingSanThinkMs,
       });
       s.pendingSanBase = '';
+    }
+
+    if (s.pendingLocalCommit) {
+      const commit = s.pendingLocalCommit;
+      s.pendingLocalCommit = null;
+      propsRef.current.onMoveCommitted?.({
+        from: [commit.fr, commit.fc],
+        to: [commit.r, commit.c],
+        promo: commit.promo,
+        ply: s.plies,
+        key: posKey,
+        thinkMs: commit.thinkMs,
+        auto: commit.auto,
+      });
     }
 
     if (!ended) {
@@ -1168,7 +1234,8 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     const choice: PieceKind = promoteTo === 'R' || promoteTo === 'B' || promoteTo === 'N' ? promoteTo : 'Q';
 
     const byBot = propsRef.current.botMode && p.white !== propsRef.current.playerWhite;
-    const thinkMs = byBot || s.autoPlaying ? 0 : s.thinkAcc;
+    const thinkMs = s.remoteApplying ? s.remoteThinkMs : byBot || s.autoPlaying ? 0 : s.thinkAcc;
+    const moveAuto = s.remoteApplying ? s.remoteAuto : s.autoPlaying;
 
     s.board[fr][fc] = null;
     s.board[r][c] = direct ? { white: p.white, kind: choice } : p;
@@ -1213,7 +1280,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     s.moveLog.push({
       white: p.white,
       thinkMs,
-      auto: s.autoPlaying,
+      auto: moveAuto,
       bot: byBot,
       capture: isCapture,
     });
@@ -1256,10 +1323,24 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     s.plies++;
     s.halfmove = p.kind === 'P' || actualCaptured !== null ? 0 : s.halfmove + 1;
     if (askPlayer) {
+      if (propsRef.current.remoteMode && !s.remoteApplying) {
+        s.pendingLocalPromoBase = { fr, fc, r, c, thinkMs, auto: moveAuto };
+      }
       s.promoPending = [r, c];
       s.promoNotified = false;
       emitMatchState();
       return;
+    }
+    if (propsRef.current.remoteMode && !s.remoteApplying) {
+      s.pendingLocalCommit = {
+        fr,
+        fc,
+        r,
+        c,
+        promo: direct ? choice : undefined,
+        thinkMs,
+        auto: moveAuto,
+      };
     }
     endTurn(actualCaptured, p.white);
   };
@@ -1271,6 +1352,10 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     const old = s.board[pos[0]][pos[1]];
     const k: PieceKind = kind === 'R' || kind === 'B' || kind === 'N' ? kind : 'Q';
     closePromotion();
+    if (propsRef.current.remoteMode && !s.remoteApplying && s.pendingLocalPromoBase) {
+      s.pendingLocalCommit = { ...s.pendingLocalPromoBase, promo: k };
+      s.pendingLocalPromoBase = null;
+    }
     if (old) {
       s.board[pos[0]][pos[1]] = { white: old.white, kind: k };
       s.pendingSanBase = `${s.pendingSanBase}=${k}`;
@@ -1377,7 +1462,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     s.lastTickSec = -1;
     s.autoNoticeStart = -1;
 
-    if (propsRef.current.botMode) {
+    if (propsRef.current.botMode || propsRef.current.remoteMode) {
       s.flipped = !propsRef.current.playerWhite;
     } else {
       sharedBottomBlack = !sharedBottomBlack;
@@ -1544,7 +1629,113 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     isGameOver: () => stRef.current.gameOver,
     turnIsWhite: () => stRef.current.turnWhite,
     getFideRules: () => stRef.current.fideRules,
+    applyRemoteMove(move) {
+      const s = stRef.current;
+      if (
+        !propsRef.current.remoteMode ||
+        s.gameOver ||
+        s.turnWhite === propsRef.current.playerWhite ||
+        s.promoPending !== null
+      ) {
+        return { ok: false, key: currentKey() };
+      }
+      const [fr, fc] = move.from;
+      const [tr, tc] = move.to;
+      const p = s.board[fr]?.[fc];
+      if (!p || p.white !== s.turnWhite || !legal(p, fr, fc, tr, tc)) {
+        return { ok: false, key: currentKey() };
+      }
+      s.remoteApplying = true;
+      s.remoteThinkMs = Math.max(0, move.thinkMs ?? 0);
+      s.remoteAuto = Boolean(move.auto);
+      try {
+        performMove(fr, fc, tr, tc, move.promo ?? null);
+      } finally {
+        s.remoteApplying = false;
+      }
+      return { ok: true, key: currentKey() };
+    },
+    applyRemoteUndo(): boolean {
+      const s = stRef.current;
+      if (s.gameOver || s.move !== null || s.promoPending !== null || s.spinStart >= 0) {
+        return false;
+      }
+      const snap = s.undoStack.pop();
+      if (!snap) return false;
+      s.board = cloneBoard(snap.board);
+      s.turnWhite = snap.turnWhite;
+      s.castleRights = [...snap.castleRights] as [boolean, boolean, boolean, boolean];
+      s.epTarget = snap.epTarget ? [snap.epTarget[0], snap.epTarget[1]] : null;
+      s.lastFrom = snap.lastFrom ? [snap.lastFrom[0], snap.lastFrom[1]] : null;
+      s.lastTo = snap.lastTo ? [snap.lastTo[0], snap.lastTo[1]] : null;
+      s.plies = snap.plies;
+      s.halfmove = snap.halfmove;
+      s.posHistory.length = snap.posLen;
+      s.moveLog = [...snap.moveLog];
+      s.notationLog = [...snap.notationLog];
+      s.capturedByWhite = [...snap.capturedByWhite];
+      s.capturedByBlack = [...snap.capturedByBlack];
+      s.selected = null;
+      s.drag = null;
+      s.move = null;
+      s.rookMove = null;
+      s.pop = null;
+      s.dying = [];
+      s.thinkAcc = 0;
+      s.remainingMs = s.moveLimitMs;
+      s.lastTickSec = -1;
+      Sfx.play(SfxId.WHOOSH);
+      propsRef.current.onStatus(turnMsg());
+      persistGame();
+      emitMatchState();
+      return true;
+    },
+    getSnapshot(): SavedGamePart {
+      return buildSavedPart();
+    },
+    loadSnapshot(game: SavedGame) {
+      const s = stRef.current;
+      s.selected = null;
+      s.drag = null;
+      s.move = null;
+      s.rookMove = null;
+      s.pop = null;
+      s.dying = [];
+      s.gameOver = false;
+      s.pendingResult = null;
+      closePromotion();
+      restoreGame(game);
+      if (propsRef.current.remoteMode) {
+        s.flipped = !propsRef.current.playerWhite;
+        emitMatchState();
+      }
+    },
+    setSidesSwapped(localIsWhite: boolean) {
+      const s = stRef.current;
+      s.flipped = !localIsWhite;
+      if (!s.gameOver) propsRef.current.onStatus(turnMsg());
+      emitMatchState();
+    },
+    setFideRules(fide: boolean) {
+      const s = stRef.current;
+      if (s.plies !== 0 || s.gameOver) return;
+      s.fideRules = fide;
+      s.posHistory = [currentKey()];
+      if (!s.gameOver) propsRef.current.onStatus(turnMsg());
+      emitMatchState();
+    },
+    getPositionKey: () => currentKey(),
+    getPlies: () => stRef.current.plies,
   }));
+
+  useEffect(() => {
+    const s = stRef.current;
+    if (s.moveLimitMs !== props.moveLimitMs) {
+      s.moveLimitMs = props.moveLimitMs;
+      s.remainingMs = props.moveLimitMs;
+      s.lastTickSec = -1;
+    }
+  }, [props.moveLimitMs]);
 
   useEffect(() => {
     PieceBitmaps.preload();
@@ -2569,16 +2760,25 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         s.move === null &&
         s.spinStart < 0
       ) {
+        const waitingRemoteTurn =
+          Boolean(propsRef.current.remoteMode) && s.turnWhite !== propsRef.current.playerWhite;
         s.remainingMs -= timerDt;
         if (s.remainingMs > 0) {
           const sec = Math.ceil(s.remainingMs / 1000);
-          if (s.remainingMs <= 5000 && sec !== s.lastTickSec) {
+          if (!waitingRemoteTurn && s.remainingMs <= 5000 && sec !== s.lastTickSec) {
             s.lastTickSec = sec;
             Sfx.play(SfxId.TICK);
           }
         } else {
           s.remainingMs = 0;
-          autoMove(now);
+          if (waitingRemoteTurn) {
+            if (!s.remoteOverdueSent) {
+              s.remoteOverdueSent = true;
+              propsRef.current.onRemoteTurnOverdue?.();
+            }
+          } else {
+            autoMove(now);
+          }
         }
       }
 
@@ -2592,7 +2792,8 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         s.spinStart < 0 &&
         s.promoPending === null &&
         now - s.introStart >= INTRO_MS &&
-        !(propsRef.current.botMode && s.turnWhite !== propsRef.current.playerWhite)
+        !(propsRef.current.botMode && s.turnWhite !== propsRef.current.playerWhite) &&
+        !(propsRef.current.remoteMode && s.turnWhite !== propsRef.current.playerWhite)
       ) {
         s.thinkAcc += thinkDt;
       }
@@ -4889,6 +5090,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
     if (s.spinStart >= 0) return false;
     if (s.promoPending !== null) return false;
     if (s.botThinking || (propsRef.current.botMode && s.turnWhite !== propsRef.current.playerWhite)) return false;
+    if (propsRef.current.remoteMode && s.turnWhite !== propsRef.current.playerWhite) return false;
     return true;
   };
 

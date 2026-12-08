@@ -460,6 +460,7 @@ export interface SettingsState {
   gfxEdgeVignette: boolean;
   gfxQualityEnabled: boolean;
   gfxQualityLevel: number;
+  displayName: string;
 }
 
 const DEFAULT_SETTINGS: SettingsState = {
@@ -494,7 +495,18 @@ const DEFAULT_SETTINGS: SettingsState = {
   gfxEdgeVignette: true,
   gfxQualityEnabled: true,
   gfxQualityLevel: 2,
+  displayName: 'ผู้เล่น',
 };
+
+export function clampDisplayName(val: unknown): string {
+  if (typeof val !== 'string') return 'ผู้เล่น';
+  const cleaned = val
+    .replace(/[\r\n\t|<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 16);
+  return cleaned.length > 0 ? cleaned : 'ผู้เล่น';
+}
 
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
   const n = Number(val);
@@ -554,6 +566,7 @@ function loadState(): SettingsState {
         : legacyEffect;
     merged.effectStyle = merged.effectStyleWhite;
     merged.gfxQualityLevel = clampInt(parsed.gfxQualityLevel, 0, 2, 2);
+    merged.displayName = clampDisplayName(parsed.displayName);
     return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -609,6 +622,9 @@ export const Prefs = {
     }
     if (patch.gfxQualityLevel !== undefined) {
       next.gfxQualityLevel = clampInt(patch.gfxQualityLevel, 0, 2, 2);
+    }
+    if (patch.displayName !== undefined) {
+      next.displayName = clampDisplayName(patch.displayName);
     }
     state = next;
     saveState();

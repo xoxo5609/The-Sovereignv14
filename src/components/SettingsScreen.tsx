@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { ChevronRight, Palette } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Bluetooth, ChevronRight, Palette, RefreshCw, Trash2 } from 'lucide-react';
 import {
+  APP_VERSION,
   BOARD_THEMES,
   GLOW_COLORS,
   GLOW_COLOR_NAMES,
@@ -260,11 +261,25 @@ function PickerTriggerRow({
 export function SettingsScreen({
   settings,
   onBack,
+  onlinePendingLabel,
+  onOnlineReconnect,
+  onOnlineClearPending,
+  onOpenBluetoothSettings,
+  onOpenConnectionTest,
+  backLabel = 'กลับ',
 }: {
   settings: SettingsState;
   onBack: () => void;
+  onlinePendingLabel?: string | null;
+  onOnlineReconnect?: () => void;
+  onOnlineClearPending?: () => void;
+  onOpenBluetoothSettings?: () => void;
+  onOpenConnectionTest?: () => void;
+  backLabel?: string;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
   const accent = accentOf(settings.boardTheme);
   const whiteEffect = effectStyleOf(settings.effectStyleWhite);
   const blackEffect = effectStyleOf(settings.effectStyleBlack);
@@ -299,7 +314,7 @@ export function SettingsScreen({
           }}
           className="h-[40px] px-3.5 rounded-[12px] border text-[14px] font-bold text-white transition-all hover:brightness-110 active:scale-95 cursor-pointer whitespace-nowrap"
         >
-          ‹  กลับ
+          ‹  {backLabel}
         </button>
         <h2
           className="flex-1 text-center text-[20px] font-black tracking-[0.06em] text-white"
@@ -611,6 +626,81 @@ export function SettingsScreen({
             </div>
           </Card>
 
+          <SectionTitle text="การเชื่อมต่อบลูทูธ" accent={accent} />
+          <Card accent={accent}>
+            <div className="space-y-2.5">
+              <div>
+                <div className="text-[15px] font-bold text-white">ชื่อผู้เล่นในโหมดบลูทูธ</div>
+                <div className="text-[11.5px] text-[#8E999B] mt-0.5 mb-2">
+                  แสดงให้เพื่อนเห็นตอนสร้างห้องและเข้าร่วมห้อง (ไม่เกิน 16 ตัวอักษร)
+                </div>
+                <input
+                  type="text"
+                  maxLength={16}
+                  value={settings.displayName}
+                  onChange={(e) => Prefs.update({ displayName: e.target.value })}
+                  placeholder="ผู้เล่น"
+                  className="w-full h-[42px] rounded-[10px] border border-white/20 bg-[#05080A] px-3 text-[14.5px] font-bold text-white focus:outline-none focus:border-white/60"
+                />
+              </div>
+
+              {onOpenBluetoothSettings && (
+                <>
+                  <Divider />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      Sfx.play(SfxId.CLICK);
+                      onOpenBluetoothSettings();
+                    }}
+                    className="w-full h-[40px] rounded-[10px] border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] text-[13px] font-bold text-white flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Bluetooth className="w-4 h-4 text-sky-400" />
+                    <span>ไปที่ตั้งค่าบลูทูธในเครื่อง</span>
+                  </button>
+                </>
+              )}
+
+              {onlinePendingLabel && (
+                <>
+                  <Divider />
+                  <div className="rounded-[10px] border border-amber-400/35 bg-amber-950/30 p-3 space-y-2">
+                    <div className="text-[12.5px] font-bold text-amber-200">{onlinePendingLabel}</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {onOnlineReconnect && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            Sfx.play(SfxId.CLICK);
+                            onOnlineReconnect();
+                          }}
+                          style={{ backgroundColor: argbToCss(accent), color: '#070B0C' }}
+                          className="h-[36px] rounded-[9px] text-[12.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>เชื่อมต่อใหม่</span>
+                        </button>
+                      )}
+                      {onOnlineClearPending && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            Sfx.play(SfxId.CLICK);
+                            onOnlineClearPending();
+                          }}
+                          className="h-[36px] rounded-[9px] border border-red-400/45 bg-red-950/35 text-[12.5px] font-bold text-red-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>ล้างห้องค้าง</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </Card>
+
           <SectionTitle text="ทั่วไป" accent={accent} />
           <Card accent={accent}>
             <SwitchRow
@@ -629,6 +719,28 @@ export function SettingsScreen({
               onClick={() => Prefs.reset()}
               className="!h-[48px] !text-[14px]"
             />
+          </div>
+
+          <div className="mt-5 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                if (!onOpenConnectionTest) return;
+                tapCountRef.current += 1;
+                if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
+                tapTimerRef.current = window.setTimeout(() => {
+                  tapCountRef.current = 0;
+                }, 2500);
+                if (tapCountRef.current >= 5) {
+                  tapCountRef.current = 0;
+                  Sfx.play(SfxId.SELECT);
+                  onOpenConnectionTest();
+                }
+              }}
+              className="text-[11.5px] font-mono-num text-[#7E8D92] hover:text-white/80 px-3 py-1 cursor-pointer"
+            >
+              The Sovereign v{APP_VERSION}
+            </button>
           </div>
         </div>
       </div>

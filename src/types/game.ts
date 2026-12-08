@@ -89,9 +89,26 @@ export interface GameRecord {
   side: number; // 1 = white, 0 = black, -1 = null
   p1White: boolean;
   moves: MoveRec[];
+  online?: boolean;
+  peerName?: string;
 }
 
-export type ScreenName = 'SPLASH' | 'MENU' | 'GAME' | 'SETTINGS' | 'ABOUT';
+export type ScreenName =
+  | 'SPLASH'
+  | 'MENU'
+  | 'GAME'
+  | 'SETTINGS'
+  | 'ABOUT'
+  | 'ONLINE_LOBBY'
+  | 'CONNECTION_TEST';
+
+export interface OnlineSavedMeta {
+  role: 'host' | 'guest';
+  sessionId: string;
+  peerName: string;
+  codeHash: string;
+  roomTag: string;
+}
 
 export interface MoveNotationEntry {
   ply: number;
@@ -141,6 +158,7 @@ export interface SavedGame {
   capturedByWhite: PieceKind[];
   capturedByBlack: PieceKind[];
   undo: SavedUndo[];
+  online?: OnlineSavedMeta;
 }
 
 export interface SavedUndo {
