@@ -1,6 +1,5 @@
 import { PieceKind } from '../types/game';
 import { Ease, PIF, Pt, lerpColor, withAlpha } from './fx';
-import { drawProceduralSkinPiece } from './pieceSkins';
 import {
   BOARD_THEMES,
   BoardThemeDef,
@@ -11,7 +10,17 @@ import {
 } from './prefs';
 
 const KINDS: PieceKind[] = ['K', 'Q', 'R', 'B', 'N', 'P'];
-const IMAGE_SET_KEYS = new Set<string>(['staunton']);
+const IMAGE_SET_KEYS = new Set<string>([
+  'staunton',
+  'shogun',
+  'pharaoh',
+  'crystal',
+  'nordic',
+  'mecha',
+  'holo',
+  'gothic',
+  'dragon',
+]);
 
 export interface PieceSetManifest {
   key: string;
@@ -295,8 +304,6 @@ export class PieceArt {
         ctx.scale(-1, 1);
       }
       ctx.drawImage(bmp, drawX, drawY, sprScale, sprScale);
-    } else {
-      drawProceduralSkinPiece(ctx, skinId === 0 ? 1 : skinId, kind, white);
     }
     ctx.restore();
 
@@ -952,34 +959,13 @@ export class PieceArt {
   }
 }
 
-const previewCache = new Map<string, string>();
-const previewArt = new PieceArt();
-
 export function getPiecePreviewUrl(skinId: number, white: boolean, kind: PieceKind): string {
   const id = Math.max(0, Math.min(9, Math.round(skinId) || 0));
   if (id === 0) {
     return `/assets/pieces/${white ? 'gold' : 'black'}_${kind}.png`;
   }
   const skin = pieceSkinOf(id);
-  if (IMAGE_SET_KEYS.has(skin.key)) {
-    return `/assets/pieces/sets/${skin.key}/${white ? 'white' : 'black'}_${kind}.webp`;
-  }
-  const key = `${id}_${white ? 'w' : 'b'}_${kind}`;
-  const cached = previewCache.get(key);
-  if (cached) return cached;
-  if (typeof document === 'undefined') {
-    return `/assets/pieces/${white ? 'gold' : 'black'}_${kind}.png`;
-  }
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  if (!ctx) return '';
-  const acc = white ? skin.whiteAccent : skin.blackAccent;
-  previewArt.draw(ctx, kind, white, 64, 96, 100, 0.88, 0, 1, 0.3, 0.5, acc, false, 0, id);
-  const url = c.toDataURL('image/png');
-  previewCache.set(key, url);
-  return url;
+  return `/assets/pieces/sets/${skin.key}/${white ? 'white' : 'black'}_${kind}.webp`;
 }
 
 export class SciFiDecor {

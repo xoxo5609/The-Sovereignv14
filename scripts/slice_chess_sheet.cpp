@@ -190,9 +190,63 @@ static std::vector<RGBA> resize_and_place(
   return out;
 }
 
+struct BBox {
+  int x0, y0, x1, y1, area;
+};
+
+static std::vector<BBox> find_components(const std::vector<RGBA>& img, int w, int h) {
+  std::vector<uint8_t> vis(size_t(w) * h, 0);
+  std::vector<BBox> boxes;
+  std::vector<int> q;
+  q.reserve(65536);
+
+  for (int y = 2; y < h - 2; ++y) {
+    for (int x = 2; x < w - 2; ++x) {
+      int start = y * w + x;
+      if (vis[start] || img[start].a <= 36) continue;
+      vis[start] = 1;
+      q.clear();
+      q.push_back(start);
+      int minX = x, maxX = x, minY = y, maxY = y;
+      size_t head = 0;
+      while (head < q.size()) {
+        int cur = q[head++];
+        int cy = cur / w;
+        int cx = cur % w;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+        const int dx[4] = {-1, 1, 0, 0};
+        const int dy[4] = {0, 0, -1, 1};
+        for (int k = 0; k < 4; ++k) {
+          int nx = cx + dx[k];
+          int ny = cy + dy[k];
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          int ni = ny * w + nx;
+          if (!vis[ni] && img[ni].a > 36) {
+            vis[ni] = 1;
+            q.push_back(ni);
+          }
+        }
+      }
+      if (int(q.size()) >= 1500 && (maxX - minX) >= 24 && (maxY - minY) >= 24) {
+        boxes.push_back({minX, minY, maxX, maxY, int(q.size())});
+      }
+    }
+  }
+  std::sort(boxes.begin(), boxes.end(), [&](const BBox& a, const BBox& b) {
+    int aRow = ((a.y0 + a.y1) / 2) > (h * 45 / 100) ? 1 : 0;
+    int bRow = ((b.y0 + b.y1) / 2) > (h * 45 / 100) ? 1 : 0;
+    if (aRow != bRow) return aRow < bRow;
+    return a.x0 < b.x0;
+  });
+  return boxes;
+}
+
 int main(int argc, char** argv) {
   if (argc < 4) {
-    fprintf(stderr, "Usage: %s <input.ppm> <out_dir> <white|black>\n", argv[0]);
+    fprintf(stderr, "Usage: %s <input.ppm> <out_dir> <white|black> [--list-cc | --pick i0,i1,i2,i3,i4,i5]\n", argv[0]);
     return 1;
   }
   int w = 0, h = 0;
@@ -204,46 +258,91 @@ int main(int argc, char** argv) {
 
   chromakey_green(img, w, h);
 
+  if (argc >= 5 && std::string(argv[4]) == "--list-cc") {
+    auto boxes = find_components(img, w, h);
+    printf("Found %zu components in %s (%dx%d):\n", boxes.size(), argv[1], w, h);
+    for (size_t i = 0; i < boxes.size(); ++i) {
+      printf("  [%zu] x=%d..%d y=%d..%d (%dx%d, area=%d)\n",
+             i, boxes[i].x0, boxes[i].x1, boxes[i].y0, boxes[i].y1,
+             boxes[i].x1 - boxes[i].x0 + 1, boxes[i].y1 - boxes[i].y0 + 1, boxes[i].area);
+    }
+    return 0;
+  }
+
   const char* kinds[6] = {"K", "Q", "R", "B", "N", "P"};
   const int targetHeights[6] = {472, 444, 370, 420, 400, 330};
   const int outSize = 512;
   const int bottomY = 498;
 
+  std::vector<int> picks;
+  std::vector<BBox> ccBoxes;
+  if (argc >= 6 && std::string(argv[4]) == "--pick") {
+    ccBoxes = find_components(img, w, h);
+    std::string spec(argv[5]);
+    size_t pos = 0;
+    while (pos < spec.size()) {
+      size_t comma = spec.find(',', pos);
+      if (comma == std::string::npos) comma = spec.size();
+      picks.push_back(std::stoi(spec.substr(pos, comma - pos)));
+      pos = comma + 1;
+    }
+    if (picks.size() != 6) {
+      fprintf(stderr, "Expected 6 comma-separated indices for --pick\n");
+      return 5;
+    }
+  }
+
   for (int idx = 0; idx < 6; ++idx) {
-    int col = idx % 3;
-    int row = idx / 3;
-    int cx0 = (col * w) / 3;
-    int cx1 = ((col + 1) * w) / 3;
-    int cy0 = (row * h) / 2;
-    int cy1 = ((row + 1) * h) / 2;
+    int bx0, by0, bw, bh;
+    if (!picks.empty()) {
+      int ci = picks[idx];
+      if (ci < 0 || ci >= int(ccBoxes.size())) {
+        fprintf(stderr, "Component index %d out of range (found %zu)\n", ci, ccBoxes.size());
+        return 6;
+      }
+      int pad = 2;
+      bx0 = std::max(0, ccBoxes[ci].x0 - pad);
+      by0 = std::max(0, ccBoxes[ci].y0 - pad);
+      int bx1 = std::min(w - 1, ccBoxes[ci].x1 + pad);
+      int by1 = std::min(h - 1, ccBoxes[ci].y1 + pad);
+      bw = bx1 - bx0 + 1;
+      bh = by1 - by0 + 1;
+    } else {
+      int col = idx % 3;
+      int row = idx / 3;
+      int cx0 = (col * w) / 3;
+      int cx1 = ((col + 1) * w) / 3;
+      int cy0 = (row * h) / 2;
+      int cy1 = ((row + 1) * h) / 2;
 
-    // Trim 4px inside cell edges to avoid boundary noise
-    int sx0 = cx0 + 4, sx1 = cx1 - 4;
-    int sy0 = cy0 + 4, sy1 = cy1 - 4;
+      // Trim 4px inside cell edges to avoid boundary noise
+      int sx0 = cx0 + 4, sx1 = cx1 - 4;
+      int sy0 = cy0 + 4, sy1 = cy1 - 4;
 
-    int minX = sx1, maxX = sx0, minY = sy1, maxY = sy0;
-    for (int y = sy0; y < sy1; ++y) {
-      for (int x = sx0; x < sx1; ++x) {
-        if (img[y * w + x].a > 36) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
+      int minX = sx1, maxX = sx0, minY = sy1, maxY = sy0;
+      for (int y = sy0; y < sy1; ++y) {
+        for (int x = sx0; x < sx1; ++x) {
+          if (img[y * w + x].a > 36) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
         }
       }
-    }
-    if (maxX < minX || maxY < minY) {
-      fprintf(stderr, "Empty cell for %s\n", kinds[idx]);
-      return 3;
-    }
+      if (maxX < minX || maxY < minY) {
+        fprintf(stderr, "Empty cell for %s\n", kinds[idx]);
+        return 3;
+      }
 
-    int pad = 2;
-    int bx0 = std::max(cx0, minX - pad);
-    int by0 = std::max(cy0, minY - pad);
-    int bx1 = std::min(cx1 - 1, maxX + pad);
-    int by1 = std::min(cy1 - 1, maxY + pad);
-    int bw = bx1 - bx0 + 1;
-    int bh = by1 - by0 + 1;
+      int pad = 2;
+      bx0 = std::max(cx0, minX - pad);
+      by0 = std::max(cy0, minY - pad);
+      int bx1 = std::min(cx1 - 1, maxX + pad);
+      int by1 = std::min(cy1 - 1, maxY + pad);
+      bw = bx1 - bx0 + 1;
+      bh = by1 - by0 + 1;
+    }
 
     std::vector<RGBA> piece = resize_and_place(
         img, w, h, bx0, by0, bw, bh, outSize, targetHeights[idx], bottomY);

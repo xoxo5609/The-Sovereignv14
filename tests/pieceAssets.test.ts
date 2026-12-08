@@ -94,15 +94,30 @@ test('audio manifest covers all 29 SfxIds with valid ogg/mp3 assets and CC0/CC-B
   assert.equal(/\bCC-BY-NC\b/i.test(licenses), false, 'non-commercial NC licenses are forbidden');
 });
 
-test('all deployed piece sets contain 12 unique WebP alpha files <= 80 KB and total <= 10 MB', () => {
+test('all 9 piece sets contain 108 unique WebP alpha files <= 80 KB and total <= 10 MB', () => {
   assert.equal(fs.existsSync(SETS_DIR), true, 'pieces/sets directory must exist');
+  const expectedSets = [
+    'staunton',
+    'shogun',
+    'pharaoh',
+    'crystal',
+    'nordic',
+    'mecha',
+    'holo',
+    'gothic',
+    'dragon',
+  ];
   const setDirs = fs
     .readdirSync(SETS_DIR, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name);
 
-  assert.ok(setDirs.includes('staunton'), 'staunton set must be present');
+  assert.equal(setDirs.length, 9, 'expected exactly 9 WebP piece set directories');
+  for (const req of expectedSets) {
+    assert.ok(setDirs.includes(req), `${req} set must be present`);
+  }
 
+  const globalHashes = new Set<string>();
   for (const key of setDirs) {
     const dir = path.join(SETS_DIR, key);
     const manifestPath = path.join(dir, 'manifest.json');
@@ -118,7 +133,7 @@ test('all deployed piece sets contain 12 unique WebP alpha files <= 80 KB and to
     assert.equal(manifest.size, 512);
     assert.equal(manifest.files.length, 12);
 
-    const hashes = new Set<string>();
+    const setHashes = new Set<string>();
     for (const fname of EXPECTED_PIECE_FILES) {
       const fpath = path.join(dir, fname);
       assert.equal(fs.existsSync(fpath), true, `missing ${key}/${fname}`);
@@ -126,10 +141,18 @@ test('all deployed piece sets contain 12 unique WebP alpha files <= 80 KB and to
       assert.ok(buf.length > 512, `${key}/${fname} appears empty`);
       assert.ok(buf.length <= 80 * 1024, `${key}/${fname} size ${buf.length} exceeds 80 KB`);
       assert.equal(webpHasAlpha(buf), true, `${key}/${fname} does not have valid WebP alpha channel`);
-      hashes.add(crypto.createHash('sha256').update(buf).digest('hex'));
+      const digest = crypto.createHash('sha256').update(buf).digest('hex');
+      setHashes.add(digest);
+      globalHashes.add(digest);
     }
-    assert.equal(hashes.size, 12, `set ${key} has duplicate piece images`);
+    assert.equal(setHashes.size, 12, `set ${key} has duplicate piece images`);
   }
+  assert.equal(globalHashes.size, 108, 'expected 108 globally unique piece WebP files across all 9 sets');
+  assert.equal(
+    fs.existsSync(path.join(ROOT, 'src', 'engine', 'pieceSkins.ts')),
+    false,
+    'procedural pieceSkins.ts should be removed once all 9 WebP sets are generated'
+  );
 
   const totalPieceBytes = folderByteSize(PIECES_DIR);
   assert.ok(totalPieceBytes <= 10 * 1024 * 1024, `pieces folder ${totalPieceBytes} exceeds 10 MB`);

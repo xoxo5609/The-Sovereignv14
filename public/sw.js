@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sovereign-pwa-v2';
+const CACHE_NAME = 'sovereign-pwa-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

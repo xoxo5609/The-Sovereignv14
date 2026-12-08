@@ -1,0 +1,21 @@
+{
+  "key": "shogun",
+  "name": "ซามูไรโชกุน",
+  "size": 512,
+  "anchor": { "x": 0.5, "y": 0.97265625 },
+  "scale": 1.0,
+  "files": [
+    "white_K.webp",
+    "white_Q.webp",
+    "white_R.webp",
+    "white_B.webp",
+    "white_N.webp",
+    "white_P.webp",
+    "black_K.webp",
+    "black_Q.webp",
+    "black_R.webp",
+    "black_B.webp",
+    "black_N.webp",
+    "black_P.webp"
+  ]
+}
