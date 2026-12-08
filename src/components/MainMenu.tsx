@@ -234,6 +234,7 @@ export function MainMenu({
         <div className="flex items-center justify-center gap-3 pt-3">
           <PartnerMarkCanvas mark="TUM" width={76} height={38} />
           <PartnerMarkCanvas mark="CLAUDE" width={44} height={38} />
+          <PartnerMarkCanvas mark="AISTUDIO" width={40} height={38} />
           <PartnerMarkCanvas mark="GITHUB" width={40} height={38} />
         </div>
 

@@ -1477,7 +1477,7 @@ export const LogoArt = {
   },
 };
 
-export type PartnerMarkKind = 'TUM' | 'CLAUDE' | 'GITHUB';
+export type PartnerMarkKind = 'TUM' | 'CLAUDE' | 'AISTUDIO' | 'GITHUB';
 
 export const PartnerMarks = {
   draw(ctx: CanvasRenderingContext2D, mark: PartnerMarkKind, cx: number, cy: number, radius: number) {
@@ -1518,6 +1518,22 @@ export const PartnerMarks = {
       }
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (mark === 'AISTUDIO') {
+      const g = ctx.createLinearGradient(cx - radius * 0.85, cy - radius * 0.85, cx + radius * 0.85, cy + radius * 0.85);
+      g.addColorStop(0, '#4285F4');
+      g.addColorStop(0.55, '#60A5FA');
+      g.addColorStop(1, '#A8C7FA');
+      ctx.fillStyle = g;
+      const r = radius * 0.88;
+      const c = radius * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.quadraticCurveTo(cx + c, cy - c, cx + r, cy);
+      ctx.quadraticCurveTo(cx + c, cy + c, cx, cy + r);
+      ctx.quadraticCurveTo(cx - c, cy + c, cx - r, cy);
+      ctx.quadraticCurveTo(cx - c, cy - c, cx, cy - r);
+      ctx.closePath();
       ctx.fill();
     } else if (mark === 'GITHUB') {
       ctx.fillStyle = '#FFFFFF';

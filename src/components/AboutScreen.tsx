@@ -147,6 +147,16 @@ export function AboutScreen({ accent, onBack }: { accent: number; onBack: () => 
             </div>
             <div className="h-px bg-white/15 my-2" />
             <div className="flex items-center gap-3 py-1.5">
+              <PartnerMarkCanvas mark="AISTUDIO" width={82} height={54} />
+              <div>
+                <div className="text-[14px] font-bold text-white">Google AI Studio • ผู้ช่วยพัฒนาระบบ</div>
+                <div className="text-[12px] text-[#B9C4C7] mt-0.5">
+                  ช่วยพัฒนาระบบกราฟิก 3 มิติ ชุดตัวหมาก และระบบเสียง
+                </div>
+              </div>
+            </div>
+            <div className="h-px bg-white/15 my-2" />
+            <div className="flex items-center gap-3 py-1.5">
               <PartnerMarkCanvas mark="GITHUB" width={82} height={54} />
               <div>
                 <div className="text-[14px] font-bold text-white">ที่เก็บโค้ดและ build</div>
@@ -186,7 +196,7 @@ export function AboutScreen({ accent, onBack }: { accent: number; onBack: () => 
           </Card>
 
           <p className="text-[11px] text-[#8E999B] text-center tracking-[0.06em] pt-5">
-            สร้างด้วยความตั้งใจโดย Tum, Claude และ GitHub
+            สร้างด้วยความตั้งใจโดย Tum, Claude, Google AI Studio และ GitHub
           </p>
         </div>
       </div>

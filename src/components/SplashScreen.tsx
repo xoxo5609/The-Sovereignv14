@@ -197,15 +197,15 @@ export function SplashScreen({ accent, onDone }: { accent: number; onDone: () =>
       );
 
       const rowY = cssH * 0.845;
-      const markRadius = Math.min(cssW * 0.055, cssH * 0.03, 24);
-      const gap = Math.min(cssW * 0.19, 96);
-      const marks: PartnerMarkKind[] = ['TUM', 'CLAUDE', 'GITHUB'];
+      const markRadius = Math.min(cssW * 0.052, cssH * 0.028, 22);
+      const gap = Math.min(cssW * 0.16, 82);
+      const marks: PartnerMarkKind[] = ['TUM', 'CLAUDE', 'AISTUDIO', 'GITHUB'];
       for (let i = 0; i < marks.length; i++) {
-        const alpha = Ease.clamp01((ms - (2850 + i * 330)) / 480);
+        const alpha = Ease.clamp01((ms - (2850 + i * 260)) / 480);
         if (alpha > 0) {
           ctx.save();
           ctx.globalAlpha = alpha;
-          PartnerMarks.draw(ctx, marks[i], cx + (i - 1) * gap, rowY, markRadius);
+          PartnerMarks.draw(ctx, marks[i], cx + (i - 1.5) * gap, rowY, markRadius);
           ctx.restore();
         }
       }
