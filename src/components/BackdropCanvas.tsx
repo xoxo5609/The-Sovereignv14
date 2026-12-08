@@ -199,17 +199,33 @@ export function BackdropCanvas({ accent, running }: { accent: number; running: b
         }
       }
 
-      if (running) {
+      if (running && !document.hidden) {
+        rafId = requestAnimationFrame(render);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (running && !rafId) {
+        lastT = 0;
         rafId = requestAnimationFrame(render);
       }
     };
 
-    if (running) {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (running && !document.hidden) {
       rafId = requestAnimationFrame(render);
     }
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', resize);
     };
   }, [running]);

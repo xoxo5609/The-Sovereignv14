@@ -11,7 +11,7 @@ import {
 } from '../engine/boardGraphics';
 import { EffectManager, EffectStyleId } from '../engine/effectStyles';
 import { Ease, PIF, ParticleSystem, Pt, Ring, lerp, lerpColor, lerpPt, withAlpha } from '../engine/fx';
-import { argbToCss, boardThemeOf, glowColor, pieceAccent } from '../engine/prefs';
+import { Prefs, argbToCss, boardThemeOf, glowColor, pieceAccent } from '../engine/prefs';
 import { FIFTY_MOVE_PLIES, isDeadPosition, positionKey } from '../engine/rules';
 import { Sfx, SfxId } from '../engine/sfx';
 import {
@@ -1548,9 +1548,16 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
 
   useEffect(() => {
     PieceBitmaps.preload();
+    const unsubPrefs = Prefs.subscribe(() => {
+      PieceBitmaps.preloadSkin(Prefs.pieceSkin(true));
+      PieceBitmaps.preloadSkin(Prefs.pieceSkin(false));
+    });
     newGame();
     const resume = propsRef.current.resumeFrom;
     if (resume) restoreGame(resume);
+    return () => {
+      unsubPrefs();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -4369,7 +4376,9 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
             tilt,
             item.lift,
             item.alpha * dustFade,
-            item.rotAngle ?? 0
+            item.rotAngle ?? 0,
+            undefined,
+            quality
           );
         }
         ctx.restore();
@@ -4646,8 +4655,16 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       }
     };
 
+    const bloomCanvas = document.createElement('canvas');
+    const bloomCtx = bloomCanvas.getContext('2d');
     let rafId = 0;
+    let paused = typeof document !== 'undefined' && document.hidden;
+
     const render = (now: number) => {
+      if (paused) {
+        rafId = 0;
+        return;
+      }
       const s = stRef.current;
       const w = s.cssW;
       const h = s.cssH;
@@ -4737,6 +4754,26 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
 
         ctx.restore();
 
+        // Low-res bilinear offscreen bloom composite pass on High quality (no slow ctx.filter)
+        if (quality === 2 && particlesOn() && bloomCtx) {
+          const bw = Math.max(1, Math.round(w * 0.25));
+          const bh = Math.max(1, Math.round(h * 0.25));
+          if (bloomCanvas.width !== bw || bloomCanvas.height !== bh) {
+            bloomCanvas.width = bw;
+            bloomCanvas.height = bh;
+          }
+          bloomCtx.clearRect(0, 0, bw, bh);
+          bloomCtx.imageSmoothingEnabled = true;
+          bloomCtx.drawImage(canvas, 0, 0, bw, bh);
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.11;
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(bloomCanvas, 0, 0, w, h);
+          ctx.restore();
+        }
+
         if (s.flashStart >= 0) {
           const p = (now - s.flashStart) / 190;
           if (p >= 0 && p <= 1) {
@@ -4780,9 +4817,27 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
       rafId = requestAnimationFrame(render);
     };
 
-    rafId = requestAnimationFrame(render);
+    const onVisibility = () => {
+      if (document.hidden) {
+        paused = true;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (paused) {
+        paused = false;
+        stRef.current.lastFrame = performance.now();
+        if (!rafId) rafId = requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    if (!paused) {
+      rafId = requestAnimationFrame(render);
+    }
     return () => {
       cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('resize', resize);
       ro?.disconnect();
     };

@@ -32,17 +32,53 @@ export enum SfxId {
   GALAXY_CAPTURE = 'GALAXY_CAPTURE',
 }
 
+interface ManifestVariant {
+  ogg: string;
+  mp3: string;
+}
+
+interface ManifestSoundEntry {
+  files: ManifestVariant[];
+  roundRobin?: boolean;
+  pitchJitter?: number;
+}
+
+interface AudioManifest {
+  version: number;
+  format: string[];
+  sounds: Record<string, ManifestSoundEntry>;
+}
+
 const SR = 22050;
+const ESSENTIAL_PRELOAD: SfxId[] = [SfxId.CLICK, SfxId.SELECT, SfxId.LAND, SfxId.CAPTURE];
+
+const EFFECT_STYLE_IDS: Record<number, SfxId[]> = {
+  0: [SfxId.SELECT, SfxId.SLIDE, SfxId.LAND, SfxId.CAPTURE],
+  1: [SfxId.THUNDER_SELECT, SfxId.THUNDER_MOVE, SfxId.THUNDER_LAND, SfxId.THUNDER_CAPTURE],
+  2: [SfxId.MAGIC_SELECT, SfxId.MAGIC_MOVE, SfxId.MAGIC_LAND, SfxId.MAGIC_CAPTURE],
+  3: [SfxId.INFERNO_SELECT, SfxId.INFERNO_MOVE, SfxId.INFERNO_LAND, SfxId.INFERNO_CAPTURE],
+  4: [SfxId.GALAXY_SELECT, SfxId.GALAXY_MOVE, SfxId.GALAXY_LAND, SfxId.GALAXY_CAPTURE],
+};
 
 class SfxEngine {
   private ctx: AudioContext | null = null;
-  private buffers = new Map<SfxId, AudioBuffer>();
+  private synthBuffers = new Map<SfxId, AudioBuffer>();
+  private remoteBuffers = new Map<string, AudioBuffer>();
+  private loadingKeys = new Map<string, Promise<AudioBuffer | null>>();
+  private failedIds = new Set<SfxId>();
+  private rrCursor = new Map<SfxId, number>();
+  private manifest: AudioManifest | null = null;
+  private manifestPromise: Promise<AudioManifest | null> | null = null;
+  private preloadedOnce = false;
+  private lastPlayedAt = new Map<SfxId, number>();
   private active = new Map<SfxId, AudioBufferSourceNode[]>();
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return null;
       this.ctx = new AC();
     }
@@ -54,6 +90,103 @@ class SfxEngine {
 
   unlock() {
     this.ensureContext();
+    this.preloadInitial();
+  }
+
+  private loadManifest(): Promise<AudioManifest | null> {
+    if (typeof fetch === 'undefined' || typeof window === 'undefined') {
+      return Promise.resolve(null);
+    }
+    if (this.manifest) return Promise.resolve(this.manifest);
+    if (this.manifestPromise) return this.manifestPromise;
+
+    this.manifestPromise = fetch('/assets/audio/manifest.json')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<AudioManifest>;
+      })
+      .then((json) => {
+        this.manifest = json;
+        return json;
+      })
+      .catch(() => null);
+    return this.manifestPromise;
+  }
+
+  private async fetchAndDecodeUrl(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      return await ctx.decodeAudioData(arr);
+    } catch {
+      return null;
+    }
+  }
+
+  private loadVariant(ctx: AudioContext, id: SfxId, idx: number, variant: ManifestVariant): Promise<AudioBuffer | null> {
+    const cacheKey = `${id}#${idx}`;
+    const existing = this.remoteBuffers.get(cacheKey);
+    if (existing) return Promise.resolve(existing);
+    const pending = this.loadingKeys.get(cacheKey);
+    if (pending) return pending;
+
+    const task = (async () => {
+      // Try OGG first (compact & standard in Android WebView), then MP3 fallback
+      let buf = await this.fetchAndDecodeUrl(ctx, variant.ogg);
+      if (!buf && variant.mp3) {
+        buf = await this.fetchAndDecodeUrl(ctx, variant.mp3);
+      }
+      if (buf) {
+        this.remoteBuffers.set(cacheKey, buf);
+        return buf;
+      }
+      return null;
+    })().finally(() => {
+      this.loadingKeys.delete(cacheKey);
+    });
+
+    this.loadingKeys.set(cacheKey, task);
+    return task;
+  }
+
+  private ensureLoaded(id: SfxId) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.loadManifest().then((m) => {
+      if (!m || !m.sounds[id]) return;
+      const entry = m.sounds[id];
+      entry.files.forEach((v, idx) => {
+        this.loadVariant(ctx, id, idx, v).then((buf) => {
+          if (!buf && idx === 0) {
+            this.failedIds.add(id);
+          }
+        });
+      });
+    });
+  }
+
+  preloadInitial() {
+    if (typeof window === 'undefined') return;
+    if (!this.preloadedOnce) {
+      this.preloadedOnce = true;
+      for (const id of ESSENTIAL_PRELOAD) {
+        this.ensureLoaded(id);
+      }
+    }
+    const prefs = Prefs.get();
+    this.preloadEffectStyle(prefs.effectStyleWhite);
+    if (prefs.effectStyleBlack !== prefs.effectStyleWhite) {
+      this.preloadEffectStyle(prefs.effectStyleBlack);
+    }
+  }
+
+  preloadEffectStyle(styleId: number) {
+    const ids = EFFECT_STYLE_IDS[styleId];
+    if (!ids) return;
+    for (const id of ids) {
+      this.ensureLoaded(id);
+    }
   }
 
   private buf(sec: number): Float32Array {
@@ -138,7 +271,7 @@ class SfxEngine {
     return b;
   }
 
-  private renderSamples(id: SfxId): Float32Array {
+  private renderFallbackSamples(id: SfxId): Float32Array {
     switch (id) {
       case SfxId.CLICK: {
         const b = this.buf(0.08);
@@ -243,69 +376,54 @@ class SfxEngine {
         this.tone(b, 0.32, 0.22, 1320, 1760, 0.24, 4);
         return this.finish(b);
       }
-      // EFFECT 2: THUNDER STORM (electric crackle, sharp zap, discharge)
       case SfxId.THUNDER_SELECT: {
         const b = this.buf(0.14);
         this.noise(b, 0, 0.09, 0.42, 12, 0.85, 0.45, 0);
         this.tone(b, 0, 0.1, 1450, 2600, 0.32, 9, 0.4);
-        this.tone(b, 0.025, 0.07, 980, 1950, 0.22, 10);
         return this.finish(b);
       }
       case SfxId.THUNDER_MOVE: {
         const b = this.buf(0.28);
         this.noise(b, 0, 0.22, 0.38, 5, 0.9, 0.35, 0);
         this.tone(b, 0, 0.2, 820, 2400, 0.24, 6, 0.35);
-        this.tone(b, 0.06, 0.14, 1900, 920, 0.18, 7);
         return this.finish(b);
       }
       case SfxId.THUNDER_LAND: {
         const b = this.buf(0.22);
         this.noise(b, 0, 0.11, 0.48, 9, 0.85, 0.3, 0);
         this.tone(b, 0, 0.16, 460, 140, 0.5, 8, 0.3);
-        this.tone(b, 0, 0.09, 2100, 1200, 0.2, 9);
         return this.finish(b);
       }
       case SfxId.THUNDER_CAPTURE: {
         const b = this.buf(0.68);
         this.noise(b, 0, 0.16, 0.75, 8, 0.95, 0.5, 0);
         this.tone(b, 0, 0.25, 190, 52, 0.85, 6, 0.45);
-        this.tone(b, 0.01, 0.18, 2200, 740, 0.36, 7, 0.4);
-        this.noise(b, 0.09, 0.35, 0.45, 5, 0.75, 0.2, 0);
-        this.tone(b, 0.14, 0.12, 1650, 2900, 0.18, 9);
         return this.finish(b);
       }
-      // EFFECT 3: MYSTIC MAGIC (soft deep bell chime, arcane resonance)
       case SfxId.MAGIC_SELECT: {
         const b = this.buf(0.32);
         this.tone(b, 0, 0.28, 528, 528, 0.34, 4.5, 0.18);
         this.tone(b, 0.01, 0.28, 792, 792, 0.24, 5, 0.1);
-        this.tone(b, 0.04, 0.24, 1056, 1056, 0.14, 5.5);
         return this.finish(b);
       }
       case SfxId.MAGIC_MOVE: {
         const b = this.buf(0.42);
         this.tone(b, 0, 0.36, 396, 594, 0.26, 3.5, 0.22);
         this.tone(b, 0.05, 0.34, 594, 891, 0.2, 4);
-        this.tone(b, 0.1, 0.3, 1188, 1188, 0.12, 4.5);
         return this.finish(b);
       }
       case SfxId.MAGIC_LAND: {
         const b = this.buf(0.38);
         this.tone(b, 0, 0.34, 440, 440, 0.36, 4, 0.2);
         this.tone(b, 0, 0.34, 660, 660, 0.22, 4.5);
-        this.tone(b, 0.02, 0.3, 1320, 1320, 0.12, 5);
         return this.finish(b);
       }
       case SfxId.MAGIC_CAPTURE: {
         const b = this.buf(0.88);
         this.tone(b, 0, 0.78, 220, 218, 0.55, 3, 0.3);
         this.tone(b, 0, 0.75, 330, 330, 0.36, 3.5, 0.15);
-        this.tone(b, 0.02, 0.72, 660, 660, 0.28, 3.8);
-        this.tone(b, 0.06, 0.68, 990, 990, 0.2, 4.2);
-        this.tone(b, 0.11, 0.62, 1320, 1320, 0.14, 4.5);
         return this.finish(b);
       }
-      // EFFECT 4: INFERNO FLAME (warm roar, crackle, ember eruption)
       case SfxId.INFERNO_SELECT: {
         const b = this.buf(0.2);
         this.noise(b, 0, 0.18, 0.42, 4, 0.22, 0.08, 1);
@@ -316,7 +434,6 @@ class SfxEngine {
         const b = this.buf(0.38);
         this.noise(b, 0, 0.36, 0.52, 2.2, 0.34, 0.1, 1);
         this.tone(b, 0, 0.32, 140, 260, 0.28, 3.5, 0.4);
-        this.noise(b, 0.05, 0.16, 0.28, 7, 0.8, 0.3, 0);
         return this.finish(b);
       }
       case SfxId.INFERNO_LAND: {
@@ -329,11 +446,8 @@ class SfxEngine {
         const b = this.buf(0.82);
         this.tone(b, 0, 0.5, 130, 42, 0.85, 4.2, 0.45);
         this.noise(b, 0, 0.72, 0.68, 2.8, 0.5, 0.08, 0);
-        this.noise(b, 0.08, 0.42, 0.32, 4, 0.85, 0.28, 0);
-        this.tone(b, 0.04, 0.3, 210, 95, 0.3, 4.5);
         return this.finish(b);
       }
-      // EFFECT 5: RAINBOW GALAXY (crystalline space shimmer & cosmic chord)
       case SfxId.GALAXY_SELECT: {
         const b = this.buf(0.28);
         const notes = [880, 1175, 1568];
@@ -348,14 +462,12 @@ class SfxEngine {
         for (let i = 0; i < notes.length; i++) {
           this.tone(b, i * 0.04, 0.22, notes[i], notes[i] * 1.02, 0.16, 4.5);
         }
-        this.noise(b, 0, 0.32, 0.14, 2, 0.12, 0.45, 1);
         return this.finish(b);
       }
       case SfxId.GALAXY_LAND: {
         const b = this.buf(0.32);
         this.tone(b, 0, 0.26, 784, 784, 0.24, 4.5);
         this.tone(b, 0.025, 0.24, 1175, 1175, 0.18, 5);
-        this.tone(b, 0.05, 0.22, 1568, 1568, 0.14, 5.5);
         return this.finish(b);
       }
       case SfxId.GALAXY_CAPTURE: {
@@ -364,32 +476,60 @@ class SfxEngine {
         for (let i = 0; i < notes.length; i++) {
           this.tone(b, i * 0.038, 0.56 - i * 0.03, notes[i], notes[i] * 1.01, 0.22, 3.6);
         }
-        this.tone(b, 0, 0.4, 261, 130, 0.38, 4.5);
-        this.noise(b, 0, 0.45, 0.16, 3.5, 0.25, 0.55, 1);
         return this.finish(b);
       }
     }
   }
 
-  private getBuffer(ctx: AudioContext, id: SfxId): AudioBuffer {
-    const existing = this.buffers.get(id);
+  private getSynthBuffer(ctx: AudioContext, id: SfxId): AudioBuffer {
+    const existing = this.synthBuffers.get(id);
     if (existing) return existing;
-    const samples = this.renderSamples(id);
+    const samples = this.renderFallbackSamples(id);
     const buffer = ctx.createBuffer(1, samples.length, SR);
     buffer.getChannelData(0).set(samples);
-    this.buffers.set(id, buffer);
+    this.synthBuffers.set(id, buffer);
     return buffer;
+  }
+
+  private pickBufferAndRate(ctx: AudioContext, id: SfxId): { buffer: AudioBuffer; rate: number } {
+    if (!this.failedIds.has(id)) {
+      const entry = this.manifest?.sounds?.[id];
+      if (entry && entry.files.length > 0) {
+        let idx = 0;
+        if (entry.roundRobin && entry.files.length > 1) {
+          idx = (this.rrCursor.get(id) ?? 0) % entry.files.length;
+          this.rrCursor.set(id, idx + 1);
+        }
+        const loaded = this.remoteBuffers.get(`${id}#${idx}`) ?? this.remoteBuffers.get(`${id}#0`);
+        if (loaded) {
+          const jitter = entry.pitchJitter ?? 0;
+          const rate = jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1;
+          return { buffer: loaded, rate };
+        }
+      }
+      // Lazy-load file in background for subsequent plays while returning fallback immediately
+      this.ensureLoaded(id);
+    }
+    return { buffer: this.getSynthBuffer(ctx, id), rate: 1 };
   }
 
   play(id: SfxId) {
     const prefs = Prefs.get();
     if (!prefs.sound) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prevT = this.lastPlayedAt.get(id) ?? 0;
+    if (now - prevT < 28) return; // Anti-stack debounce guard
+    this.lastPlayedAt.set(id, now);
+
     const ctx = this.ensureContext();
     if (!ctx) return;
     try {
-      const buffer = this.getBuffer(ctx, id);
+      const { buffer, rate } = this.pickBufferAndRate(ctx, id);
       const src = ctx.createBufferSource();
       src.buffer = buffer;
+      if (rate !== 1) {
+        src.playbackRate.value = rate;
+      }
       const gain = ctx.createGain();
       gain.gain.value = Math.max(0, Math.min(1, prefs.volume / 100));
       src.connect(gain);

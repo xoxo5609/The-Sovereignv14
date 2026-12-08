@@ -124,8 +124,10 @@ export default function App() {
 
   useEffect(() => {
     PieceBitmaps.preload();
+    Sfx.preloadInitial();
     const unsub = Prefs.subscribe(() => {
       setSettings(Prefs.get());
+      Sfx.preloadInitial();
     });
     return unsub;
   }, []);

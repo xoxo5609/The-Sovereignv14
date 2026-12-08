@@ -47,162 +47,8 @@ function paintFillAndStroke(
   ctx.stroke();
 }
 
-// 1. GRAND STAUNTON — Classic tournament carved-wood / ivory silhouette
-function drawStaunton(
-  ctx: CanvasRenderingContext2D,
-  kind: PieceKind,
-  white: boolean,
-  skin: PieceSkinDef
-) {
-  const fill = makeBodyGrad(ctx, skin, white);
-  const stroke = strokeCss(skin, white);
+// 1. GRAND STAUNTON — rendered from 512x512 WebP assets in /public/assets/pieces/sets/staunton/
 
-  // Turned pedestal base
-  ctx.beginPath();
-  ctx.ellipse(0, 0.11, 0.36, 0.08, 0, 0, Math.PI * 2);
-  paintFillAndStroke(ctx, fill, stroke, 0.022);
-  ctx.beginPath();
-  ctx.roundRect(-0.29, -0.02, 0.58, 0.11, 0.04);
-  paintFillAndStroke(ctx, fill, stroke, 0.022);
-
-  if (kind === 'P') {
-    ctx.beginPath();
-    ctx.moveTo(-0.2, -0.02);
-    ctx.quadraticCurveTo(-0.1, -0.2, -0.08, -0.32);
-    ctx.lineTo(0.08, -0.32);
-    ctx.quadraticCurveTo(0.1, -0.2, 0.2, -0.02);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    // Collar
-    ctx.beginPath();
-    ctx.roundRect(-0.14, -0.36, 0.28, 0.055, 0.025);
-    paintFillAndStroke(ctx, fill, stroke, 0.02);
-    // Orb head
-    ctx.beginPath();
-    ctx.arc(0, -0.49, 0.145, 0, Math.PI * 2);
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-  } else if (kind === 'R') {
-    // Tapered stone tower
-    ctx.beginPath();
-    ctx.moveTo(-0.22, -0.02);
-    ctx.lineTo(-0.17, -0.46);
-    ctx.lineTo(0.17, -0.46);
-    ctx.lineTo(0.22, -0.02);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    // Crenellated battlement top
-    ctx.beginPath();
-    ctx.moveTo(-0.23, -0.46);
-    ctx.lineTo(-0.23, -0.64);
-    ctx.lineTo(-0.13, -0.64);
-    ctx.lineTo(-0.13, -0.56);
-    ctx.lineTo(-0.05, -0.56);
-    ctx.lineTo(-0.05, -0.64);
-    ctx.lineTo(0.05, -0.64);
-    ctx.lineTo(0.05, -0.56);
-    ctx.lineTo(0.13, -0.56);
-    ctx.lineTo(0.13, -0.64);
-    ctx.lineTo(0.23, -0.64);
-    ctx.lineTo(0.23, -0.46);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-  } else if (kind === 'N') {
-    ctx.beginPath();
-    ctx.moveTo(-0.21, -0.02);
-    ctx.quadraticCurveTo(-0.24, -0.32, -0.08, -0.54);
-    ctx.lineTo(-0.04, -0.68);
-    ctx.lineTo(0.06, -0.58);
-    ctx.lineTo(0.26, -0.45);
-    ctx.lineTo(0.21, -0.34);
-    ctx.lineTo(0.07, -0.38);
-    ctx.quadraticCurveTo(0.12, -0.22, 0.21, -0.02);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.024);
-    // Carved mane & eye
-    ctx.fillStyle = stroke;
-    ctx.beginPath();
-    ctx.arc(0.09, -0.49, 0.026, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'B') {
-    ctx.beginPath();
-    ctx.moveTo(-0.2, -0.02);
-    ctx.quadraticCurveTo(-0.12, -0.22, -0.1, -0.36);
-    ctx.lineTo(0.1, -0.36);
-    ctx.quadraticCurveTo(0.12, -0.22, 0.2, -0.02);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    // Mitre dome
-    ctx.beginPath();
-    ctx.moveTo(0, -0.69);
-    ctx.quadraticCurveTo(0.22, -0.52, 0.13, -0.36);
-    ctx.lineTo(-0.13, -0.36);
-    ctx.quadraticCurveTo(-0.22, -0.52, 0, -0.69);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    // Mitre diagonal cleft + finial
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 0.024;
-    ctx.beginPath();
-    ctx.moveTo(-0.02, -0.56);
-    ctx.lineTo(0.09, -0.45);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, -0.73, 0.04, 0, Math.PI * 2);
-    paintFillAndStroke(ctx, fill, stroke, 0.02);
-  } else if (kind === 'Q') {
-    ctx.beginPath();
-    ctx.moveTo(-0.22, -0.02);
-    ctx.quadraticCurveTo(-0.12, -0.24, -0.1, -0.44);
-    ctx.lineTo(0.1, -0.44);
-    ctx.quadraticCurveTo(0.12, -0.24, 0.22, -0.02);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    // 5-point Queen coronet
-    ctx.beginPath();
-    ctx.moveTo(-0.13, -0.44);
-    ctx.lineTo(-0.25, -0.64);
-    ctx.lineTo(-0.11, -0.53);
-    ctx.lineTo(0, -0.71);
-    ctx.lineTo(0.11, -0.53);
-    ctx.lineTo(0.25, -0.64);
-    ctx.lineTo(0.13, -0.44);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    for (const [px, py] of [
-      [-0.25, -0.66],
-      [0, -0.73],
-      [0.25, -0.66],
-    ]) {
-      ctx.beginPath();
-      ctx.arc(px, py, 0.036, 0, Math.PI * 2);
-      paintFillAndStroke(ctx, fill, stroke, 0.018);
-    }
-  } else {
-    // King
-    ctx.beginPath();
-    ctx.moveTo(-0.23, -0.02);
-    ctx.quadraticCurveTo(-0.13, -0.26, -0.11, -0.47);
-    ctx.lineTo(0.11, -0.47);
-    ctx.quadraticCurveTo(0.13, -0.26, 0.23, -0.02);
-    ctx.closePath();
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    ctx.beginPath();
-    ctx.roundRect(-0.17, -0.58, 0.34, 0.12, 0.03);
-    paintFillAndStroke(ctx, fill, stroke, 0.022);
-    // Cross finial
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 0.042;
-    ctx.beginPath();
-    ctx.moveTo(0, -0.58);
-    ctx.lineTo(0, -0.77);
-    ctx.moveTo(-0.09, -0.69);
-    ctx.lineTo(0.09, -0.69);
-    ctx.stroke();
-    ctx.strokeStyle = white ? '#FFF5CC' : accentCss(skin, white);
-    ctx.lineWidth = 0.018;
-    ctx.stroke();
-  }
-}
 
 // 2. SHOGUN RONIN — Japanese samurai armor & kabuto horns
 function drawShogun(
@@ -1145,9 +991,6 @@ export function drawProceduralSkinPiece(
     ctx.scale(-1, 1);
   }
   switch (skinId) {
-    case 1:
-      drawStaunton(ctx, kind, white, skin);
-      break;
     case 2:
       drawShogun(ctx, kind, white, skin);
       break;
@@ -1173,7 +1016,7 @@ export function drawProceduralSkinPiece(
       drawDragon(ctx, kind, white, skin);
       break;
     default:
-      drawStaunton(ctx, kind, white, skin);
+      // Skin 0/1 use bitmap WebP/PNG sprites handled by PieceBitmaps
       break;
   }
   ctx.restore();

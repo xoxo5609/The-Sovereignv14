@@ -1,0 +1,315 @@
+{
+  "version": 1,
+  "format": [
+    "ogg",
+    "mp3"
+  ],
+  "sounds": {
+    "CLICK": {
+      "files": [
+        {
+          "ogg": "/assets/audio/CLICK.ogg",
+          "mp3": "/assets/audio/CLICK.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "TICK": {
+      "files": [
+        {
+          "ogg": "/assets/audio/TICK.ogg",
+          "mp3": "/assets/audio/TICK.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "SELECT": {
+      "files": [
+        {
+          "ogg": "/assets/audio/SELECT.ogg",
+          "mp3": "/assets/audio/SELECT.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "SLIDE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/SLIDE.ogg",
+          "mp3": "/assets/audio/SLIDE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "LAND": {
+      "files": [
+        {
+          "ogg": "/assets/audio/LAND.ogg",
+          "mp3": "/assets/audio/LAND.mp3"
+        },
+        {
+          "ogg": "/assets/audio/LAND_1.ogg",
+          "mp3": "/assets/audio/LAND_1.mp3"
+        },
+        {
+          "ogg": "/assets/audio/LAND_2.ogg",
+          "mp3": "/assets/audio/LAND_2.mp3"
+        }
+      ],
+      "roundRobin": true,
+      "pitchJitter": 0.05
+    },
+    "CAPTURE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/CAPTURE.ogg",
+          "mp3": "/assets/audio/CAPTURE.mp3"
+        },
+        {
+          "ogg": "/assets/audio/CAPTURE_1.ogg",
+          "mp3": "/assets/audio/CAPTURE_1.mp3"
+        },
+        {
+          "ogg": "/assets/audio/CAPTURE_2.ogg",
+          "mp3": "/assets/audio/CAPTURE_2.mp3"
+        }
+      ],
+      "roundRobin": true,
+      "pitchJitter": 0.05
+    },
+    "PROMOTE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/PROMOTE.ogg",
+          "mp3": "/assets/audio/PROMOTE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "START": {
+      "files": [
+        {
+          "ogg": "/assets/audio/START.ogg",
+          "mp3": "/assets/audio/START.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "WHOOSH": {
+      "files": [
+        {
+          "ogg": "/assets/audio/WHOOSH.ogg",
+          "mp3": "/assets/audio/WHOOSH.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "INTRO": {
+      "files": [
+        {
+          "ogg": "/assets/audio/INTRO.ogg",
+          "mp3": "/assets/audio/INTRO.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "LOSE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/LOSE.ogg",
+          "mp3": "/assets/audio/LOSE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "DRAW": {
+      "files": [
+        {
+          "ogg": "/assets/audio/DRAW.ogg",
+          "mp3": "/assets/audio/DRAW.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "TRANSFORM": {
+      "files": [
+        {
+          "ogg": "/assets/audio/TRANSFORM.ogg",
+          "mp3": "/assets/audio/TRANSFORM.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "THUNDER_SELECT": {
+      "files": [
+        {
+          "ogg": "/assets/audio/THUNDER_SELECT.ogg",
+          "mp3": "/assets/audio/THUNDER_SELECT.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "THUNDER_MOVE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/THUNDER_MOVE.ogg",
+          "mp3": "/assets/audio/THUNDER_MOVE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "THUNDER_LAND": {
+      "files": [
+        {
+          "ogg": "/assets/audio/THUNDER_LAND.ogg",
+          "mp3": "/assets/audio/THUNDER_LAND.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "THUNDER_CAPTURE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/THUNDER_CAPTURE.ogg",
+          "mp3": "/assets/audio/THUNDER_CAPTURE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "MAGIC_SELECT": {
+      "files": [
+        {
+          "ogg": "/assets/audio/MAGIC_SELECT.ogg",
+          "mp3": "/assets/audio/MAGIC_SELECT.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "MAGIC_MOVE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/MAGIC_MOVE.ogg",
+          "mp3": "/assets/audio/MAGIC_MOVE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "MAGIC_LAND": {
+      "files": [
+        {
+          "ogg": "/assets/audio/MAGIC_LAND.ogg",
+          "mp3": "/assets/audio/MAGIC_LAND.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "MAGIC_CAPTURE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/MAGIC_CAPTURE.ogg",
+          "mp3": "/assets/audio/MAGIC_CAPTURE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "INFERNO_SELECT": {
+      "files": [
+        {
+          "ogg": "/assets/audio/INFERNO_SELECT.ogg",
+          "mp3": "/assets/audio/INFERNO_SELECT.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "INFERNO_MOVE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/INFERNO_MOVE.ogg",
+          "mp3": "/assets/audio/INFERNO_MOVE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "INFERNO_LAND": {
+      "files": [
+        {
+          "ogg": "/assets/audio/INFERNO_LAND.ogg",
+          "mp3": "/assets/audio/INFERNO_LAND.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "INFERNO_CAPTURE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/INFERNO_CAPTURE.ogg",
+          "mp3": "/assets/audio/INFERNO_CAPTURE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "GALAXY_SELECT": {
+      "files": [
+        {
+          "ogg": "/assets/audio/GALAXY_SELECT.ogg",
+          "mp3": "/assets/audio/GALAXY_SELECT.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "GALAXY_MOVE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/GALAXY_MOVE.ogg",
+          "mp3": "/assets/audio/GALAXY_MOVE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "GALAXY_LAND": {
+      "files": [
+        {
+          "ogg": "/assets/audio/GALAXY_LAND.ogg",
+          "mp3": "/assets/audio/GALAXY_LAND.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    },
+    "GALAXY_CAPTURE": {
+      "files": [
+        {
+          "ogg": "/assets/audio/GALAXY_CAPTURE.ogg",
+          "mp3": "/assets/audio/GALAXY_CAPTURE.mp3"
+        }
+      ],
+      "roundRobin": false,
+      "pitchJitter": 0
+    }
+  }
+}

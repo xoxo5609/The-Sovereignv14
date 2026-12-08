@@ -157,13 +157,29 @@ export function AboutScreen({ accent, onBack }: { accent: number; onBack: () => 
             </div>
           </Card>
 
+          <SectionTitle text="เครดิตเสียง / ทรัพย์สินโอเพนซอร์ส" accent={accent} />
+          <Card accent={accent}>
+            <div className="text-[12.5px] text-white space-y-2 leading-relaxed">
+              <p className="text-[#B9C4C7]">
+                ไฟล์เสียงทั้งหมดจัดเก็บแบบออฟไลน์ภายในแอป (public/assets/audio/) และใช้ภายใต้สัญญาอนุญาตโอเพนซอร์ส:
+              </p>
+              <div className="space-y-1">
+                <p>• <span className="font-bold">Kenney</span> (Interface, Impact, UI, Casino, Digital, Sci-Fi, Music Jingles) — <span className="text-[#9EE6B8]">CC0 1.0 Public Domain</span></p>
+                <p>• <span className="font-bold">artisticdude</span> (RPG Sound Pack) — <span className="text-[#9EE6B8]">CC0 1.0 Public Domain</span></p>
+                <p>• <span className="font-bold">Augmentality / Brandon Morris</span> (Spell Sounds) — <span className="text-[#9EE6B8]">CC0 1.0</span></p>
+                <p>• <span className="font-bold">leohpaz</span> (8 Magic Attacks) — <span className="text-[#FDE68A]">CC-BY 4.0</span></p>
+                <p>• <span className="font-bold">ViRiX / David McKee</span> (Magic SFX Preview Pack) — <span className="text-[#FDE68A]">CC-BY 3.0</span></p>
+              </div>
+            </div>
+          </Card>
+
           <SectionTitle text="ข้อมูลทางเทคนิค" accent={accent} />
           <Card accent={accent}>
             <KvRow k="แพลตฟอร์ม" v="Web (HTML5 Canvas / React)" />
             <KvRow k="ภาษา" v="TypeScript" />
             <KvRow
               k="กราฟิก"
-              v="กระดานและเอฟเฟกต์วาดด้วยโค้ด (2.5D Canvas) ตัวหมากเป็นภาพแกะสลัก 4 สี"
+              v="กระดานและเอฟเฟกต์วาดด้วยโค้ด (2.5D Canvas) ตัวหมากเรนเดอร์ 3D"
             />
             <KvRow k="เวอร์ชัน" v={APP_VERSION} />
             <KvRow k="สถานะ" v="รุ่นทดลอง กำลังพัฒนาต่อเนื่อง" />

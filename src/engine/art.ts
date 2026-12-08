@@ -11,14 +11,28 @@ import {
 } from './prefs';
 
 const KINDS: PieceKind[] = ['K', 'Q', 'R', 'B', 'N', 'P'];
+const IMAGE_SET_KEYS = new Set<string>(['staunton']);
+
+export interface PieceSetManifest {
+  key: string;
+  name: string;
+  size: number;
+  anchor: { x: number; y: number };
+  scale: number;
+  files: string[];
+}
 
 class PieceBitmapStore {
   private cache = new Map<string, HTMLImageElement>();
+  private setCache = new Map<string, HTMLImageElement>();
   private rimCache = new Map<string, HTMLCanvasElement>();
+  private manifests = new Map<string, PieceSetManifest>();
+  private requestedSkins = new Set<string>();
+  private failedFiles = new Set<string>();
   private loading = false;
   private tumImg: HTMLImageElement | null = null;
 
-  private bakeRimLitSprite(key: string, img: HTMLImageElement, white: boolean): HTMLCanvasElement | null {
+  private bakeRimLitSprite(cacheKey: string, img: HTMLImageElement, white: boolean): HTMLCanvasElement | null {
     if (typeof document === 'undefined' || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
     const w = img.naturalWidth;
     const h = img.naturalHeight;
@@ -28,39 +42,39 @@ class PieceBitmapStore {
     const octx = out.getContext('2d');
     if (!octx) return null;
 
-    // 1. Base high-contrast metallic/obsidian piece draw
+    // 1. Base high-contrast piece draw
     octx.drawImage(img, 0, 0, w, h);
 
-    // 2. Subtle obsidian / burnished-gold directional specular glaze clipped to silhouette
+    // 2. Subtle directional specular glaze clipped to silhouette
     octx.save();
     octx.globalCompositeOperation = 'source-atop';
     const glaze = octx.createLinearGradient(0, 0, w, h);
     if (white) {
-      glaze.addColorStop(0, 'rgba(255, 248, 220, 0.22)');
-      glaze.addColorStop(0.42, 'rgba(255, 215, 120, 0.04)');
-      glaze.addColorStop(1, 'rgba(30, 18, 4, 0.24)');
+      glaze.addColorStop(0, 'rgba(255, 248, 220, 0.18)');
+      glaze.addColorStop(0.42, 'rgba(255, 215, 120, 0.03)');
+      glaze.addColorStop(1, 'rgba(30, 18, 4, 0.20)');
     } else {
-      glaze.addColorStop(0, 'rgba(175, 205, 255, 0.20)');
-      glaze.addColorStop(0.45, 'rgba(20, 26, 40, 0.08)');
-      glaze.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
+      glaze.addColorStop(0, 'rgba(175, 205, 255, 0.18)');
+      glaze.addColorStop(0.45, 'rgba(20, 26, 40, 0.06)');
+      glaze.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
     }
     octx.fillStyle = glaze;
     octx.fillRect(0, 0, w, h);
     octx.restore();
 
-    // 3. Crisp directional rim-light edge mask (top-left warm/cool highlight + subtle right bounce rim)
+    // 3. Crisp directional rim-light edge mask (top-left highlight + opposite bounce rim)
     const rimMask = document.createElement('canvas');
     rimMask.width = w;
     rimMask.height = h;
     const rctx = rimMask.getContext('2d');
     if (rctx) {
-      const dx = Math.max(2, w * 0.022);
-      const dy = Math.max(2, h * 0.022);
+      const dx = Math.max(2, w * 0.02);
+      const dy = Math.max(2, h * 0.02);
       rctx.drawImage(img, 0, 0, w, h);
       rctx.globalCompositeOperation = 'destination-out';
       rctx.drawImage(img, dx, dy, w, h);
       rctx.globalCompositeOperation = 'source-in';
-      rctx.fillStyle = white ? 'rgba(255, 246, 205, 0.85)' : 'rgba(186, 214, 255, 0.72)';
+      rctx.fillStyle = white ? 'rgba(255, 246, 205, 0.78)' : 'rgba(186, 214, 255, 0.70)';
       rctx.fillRect(0, 0, w, h);
 
       octx.save();
@@ -68,7 +82,6 @@ class PieceBitmapStore {
       octx.drawImage(rimMask, 0, 0, w, h);
       octx.restore();
 
-      // Secondary opposite-shoulder warm rim catchlight
       const rim2 = document.createElement('canvas');
       rim2.width = w;
       rim2.height = h;
@@ -78,7 +91,7 @@ class PieceBitmapStore {
         r2ctx.globalCompositeOperation = 'destination-out';
         r2ctx.drawImage(img, -dx * 0.85, dy * 0.4, w, h);
         r2ctx.globalCompositeOperation = 'source-in';
-        r2ctx.fillStyle = white ? 'rgba(255, 212, 118, 0.42)' : 'rgba(240, 198, 116, 0.36)';
+        r2ctx.fillStyle = white ? 'rgba(255, 212, 118, 0.36)' : 'rgba(240, 198, 116, 0.34)';
         r2ctx.fillRect(0, 0, w, h);
 
         octx.save();
@@ -88,12 +101,55 @@ class PieceBitmapStore {
       }
     }
 
-    this.rimCache.set(key, out);
+    this.rimCache.set(cacheKey, out);
     return out;
   }
 
+  hasImageSet(skinId: number): boolean {
+    if (skinId === 0) return true;
+    const skin = pieceSkinOf(skinId);
+    return IMAGE_SET_KEYS.has(skin.key);
+  }
+
+  preloadSkin(skinId: number) {
+    if (typeof Image === 'undefined' || skinId <= 0) return;
+    const skin = pieceSkinOf(skinId);
+    if (!IMAGE_SET_KEYS.has(skin.key)) return;
+    if (this.requestedSkins.has(skin.key)) return;
+    this.requestedSkins.add(skin.key);
+
+    if (typeof fetch !== 'undefined') {
+      fetch(`/assets/pieces/sets/${skin.key}/manifest.json`)
+        .then((r) => (r.ok ? (r.json() as Promise<PieceSetManifest>) : null))
+        .then((m) => {
+          if (m) this.manifests.set(skin.key, m);
+        })
+        .catch(() => {});
+    }
+
+    for (const side of ['white', 'black'] as const) {
+      for (const k of KINDS) {
+        const key = `${skin.key}:${side}_${k}`;
+        const img = new Image();
+        img.src = `/assets/pieces/sets/${skin.key}/${side}_${k}.webp`;
+        img.onload = () => {
+          this.setCache.set(key, img);
+          this.bakeRimLitSprite(key, img, side === 'white');
+        };
+        img.onerror = () => {
+          this.failedFiles.add(key);
+        };
+      }
+    }
+  }
+
   preload() {
-    if (this.loading || typeof Image === 'undefined') return;
+    if (typeof Image === 'undefined') return;
+    // Always lazily preload whichever skin is currently selected for white & black
+    this.preloadSkin(Prefs.pieceSkin(true));
+    this.preloadSkin(Prefs.pieceSkin(false));
+
+    if (this.loading) return;
     this.loading = true;
     for (const col of PIECE_COLOR_KEYS) {
       for (const k of KINDS) {
@@ -134,6 +190,31 @@ class PieceBitmapStore {
     return null;
   }
 
+  getManifest(skinId: number): PieceSetManifest | null {
+    const skin = pieceSkinOf(skinId);
+    return this.manifests.get(skin.key) ?? null;
+  }
+
+  getForSkin(skinId: number, white: boolean, kind: PieceKind): HTMLCanvasElement | HTMLImageElement | null {
+    if (skinId <= 0) return this.getForSkin0(white, kind);
+    const skin = pieceSkinOf(skinId);
+    if (!IMAGE_SET_KEYS.has(skin.key)) return null;
+
+    this.preloadSkin(skinId);
+    const key = `${skin.key}:${white ? 'white' : 'black'}_${kind}`;
+    if (this.failedFiles.has(key)) {
+      return this.getForSkin0(white, kind);
+    }
+    const rim = this.rimCache.get(key);
+    if (rim) return rim;
+    const img = this.setCache.get(key);
+    if (img && img.complete && img.naturalWidth > 0) {
+      return this.bakeRimLitSprite(key, img, white) ?? img;
+    }
+    // While lazily loading, fall back cleanly to Skin 0 rather than crashing or hanging
+    return this.getForSkin0(white, kind);
+  }
+
   getTum(): HTMLImageElement | null {
     if (this.tumImg && this.tumImg.complete && this.tumImg.naturalWidth > 0) return this.tumImg;
     return null;
@@ -171,7 +252,11 @@ export class PieceArt {
       ctx.globalAlpha *= Math.max(0, Math.min(1, alpha));
     }
 
-    const bmp = skinId === 0 ? PieceBitmaps.getForSkin0(white, kind) : null;
+    const bmp = PieceBitmaps.hasImageSet(skinId) ? PieceBitmaps.getForSkin(skinId, white, kind) : null;
+    const manifest = skinId > 0 ? PieceBitmaps.getManifest(skinId) : null;
+    const sprScale = manifest?.scale ?? 1.0;
+    const drawX = -(manifest?.anchor?.x ?? 0.5) * sprScale;
+    const drawY = (0.195 - (manifest?.anchor?.y ?? 0.975) * sprScale);
 
     ctx.save();
     ctx.translate(0, 0.1);
@@ -209,7 +294,7 @@ export class PieceArt {
       if (!white && kind === 'N') {
         ctx.scale(-1, 1);
       }
-      ctx.drawImage(bmp, -0.5, -0.78, 1.0, 1.0);
+      ctx.drawImage(bmp, drawX, drawY, sprScale, sprScale);
     } else {
       drawProceduralSkinPiece(ctx, skinId === 0 ? 1 : skinId, kind, white);
     }
@@ -229,16 +314,22 @@ export class PieceArt {
     lift: number,
     alpha: number,
     rotAngle = 0,
-    skinOverride?: number
+    skinOverride?: number,
+    quality: 0 | 1 | 2 = 2
   ) {
-    if (tilt >= 0.94 || alpha <= 0.08 || size <= 2) return;
+    if (quality === 0 || tilt >= 0.94 || alpha <= 0.08 || size <= 2) return;
     const heightFade = Math.max(0, 1 - lift * 0.72);
-    const refAlpha = alpha * heightFade * 0.16;
+    const qScale = quality === 2 ? 0.16 : 0.095;
+    const refAlpha = alpha * heightFade * qScale;
     if (refAlpha <= 0.01) return;
 
     const skinId = skinOverride !== undefined ? skinOverride : Prefs.pieceSkin(white);
-    const bmp = skinId === 0 ? PieceBitmaps.getForSkin0(white, kind) : null;
+    const bmp = PieceBitmaps.hasImageSet(skinId) ? PieceBitmaps.getForSkin(skinId, white, kind) : null;
     if (!bmp) return;
+    const manifest = skinId > 0 ? PieceBitmaps.getManifest(skinId) : null;
+    const sprScale = manifest?.scale ?? 1.0;
+    const drawX = -(manifest?.anchor?.x ?? 0.5) * sprScale;
+    const drawY = 0.195 - (manifest?.anchor?.y ?? 0.975) * sprScale;
 
     ctx.save();
     ctx.translate(cx, cy + size * (0.14 + lift * 0.12));
@@ -256,7 +347,7 @@ export class PieceArt {
     if (!white && kind === 'N') {
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(bmp, -0.5, -0.78, 1.0, 1.0);
+    ctx.drawImage(bmp, drawX, drawY, sprScale, sprScale);
     ctx.restore();
   }
 
@@ -869,6 +960,10 @@ export function getPiecePreviewUrl(skinId: number, white: boolean, kind: PieceKi
   if (id === 0) {
     return `/assets/pieces/${white ? 'gold' : 'black'}_${kind}.png`;
   }
+  const skin = pieceSkinOf(id);
+  if (IMAGE_SET_KEYS.has(skin.key)) {
+    return `/assets/pieces/sets/${skin.key}/${white ? 'white' : 'black'}_${kind}.webp`;
+  }
   const key = `${id}_${white ? 'w' : 'b'}_${kind}`;
   const cached = previewCache.get(key);
   if (cached) return cached;
@@ -880,7 +975,6 @@ export function getPiecePreviewUrl(skinId: number, white: boolean, kind: PieceKi
   c.height = 128;
   const ctx = c.getContext('2d');
   if (!ctx) return '';
-  const skin = pieceSkinOf(id);
   const acc = white ? skin.whiteAccent : skin.blackAccent;
   previewArt.draw(ctx, kind, white, 64, 96, 100, 0.88, 0, 1, 0.3, 0.5, acc, false, 0, id);
   const url = c.toDataURL('image/png');
