@@ -49,8 +49,29 @@ interface AudioManifest {
   sounds: Record<string, ManifestSoundEntry>;
 }
 
+interface ActiveVoice {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
 const SR = 22050;
-const ESSENTIAL_PRELOAD: SfxId[] = [SfxId.CLICK, SfxId.SELECT, SfxId.LAND, SfxId.CAPTURE];
+const MAX_VOICES_PER_ID = 4;
+
+const PRIORITY_PRELOAD: SfxId[] = [
+  SfxId.CLICK,
+  SfxId.SELECT,
+  SfxId.SLIDE,
+  SfxId.LAND,
+  SfxId.CAPTURE,
+  SfxId.WHOOSH,
+  SfxId.START,
+  SfxId.PROMOTE,
+  SfxId.TICK,
+  SfxId.TRANSFORM,
+  SfxId.LOSE,
+  SfxId.DRAW,
+  SfxId.INTRO,
+];
 
 const EFFECT_STYLE_IDS: Record<number, SfxId[]> = {
   0: [SfxId.SELECT, SfxId.SLIDE, SfxId.LAND, SfxId.CAPTURE],
@@ -60,36 +81,127 @@ const EFFECT_STYLE_IDS: Record<number, SfxId[]> = {
   4: [SfxId.GALAXY_SELECT, SfxId.GALAXY_MOVE, SfxId.GALAXY_LAND, SfxId.GALAXY_CAPTURE],
 };
 
+function probeOggSupport(): boolean {
+  if (typeof Audio === 'undefined') return true;
+  try {
+    const a = new Audio();
+    const res = a.canPlayType('audio/ogg; codecs="vorbis"');
+    return res === 'probably' || res === 'maybe';
+  } catch {
+    return true;
+  }
+}
+
 class SfxEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private synthBuffers = new Map<SfxId, AudioBuffer>();
   private remoteBuffers = new Map<string, AudioBuffer>();
   private loadingKeys = new Map<string, Promise<AudioBuffer | null>>();
+  private loadingIds = new Set<SfxId>();
   private failedIds = new Set<SfxId>();
   private rrCursor = new Map<SfxId, number>();
   private manifest: AudioManifest | null = null;
   private manifestPromise: Promise<AudioManifest | null> | null = null;
   private preloadedOnce = false;
+  private backgroundPreloadStarted = false;
   private lastPlayedAt = new Map<SfxId, number>();
-  private active = new Map<SfxId, AudioBufferSourceNode[]>();
+  private active = new Map<SfxId, ActiveVoice[]>();
+  private hooksInstalled = false;
+  private prefsSubscribed = false;
+  private oggSupported: boolean | null = null;
 
-  private ensureContext(): AudioContext | null {
+  private installGlobalHooks() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (!this.prefsSubscribed) {
+      this.prefsSubscribed = true;
+      Prefs.subscribe(() => {
+        const p = Prefs.get();
+        this.syncMasterGain();
+        if (!p.sound) {
+          this.stopAll();
+        } else {
+          this.preloadEffectStyle(p.effectStyleWhite);
+          if (p.effectStyleBlack !== p.effectStyleWhite) {
+            this.preloadEffectStyle(p.effectStyleBlack);
+          }
+        }
+      });
+    }
+    if (this.hooksInstalled) return;
+    this.hooksInstalled = true;
+
+    const onGesture = () => {
+      const ctx = this.ensureContext(true);
+      if (ctx && !this.preloadedOnce) {
+        this.preloadInitial();
+      }
+    };
+    window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+    window.addEventListener('touchstart', onGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onGesture, { capture: true, passive: true });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.stopAll();
+      } else if (this.ctx && this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
+      }
+    });
+  }
+
+  private syncMasterGain() {
+    if (!this.ctx || !this.masterGain) return;
+    const prefs = Prefs.get();
+    const target = prefs.sound ? Math.max(0, Math.min(1, prefs.volume / 100)) : 0;
+    try {
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.012);
+    } catch {
+      this.masterGain.gain.value = target;
+    }
+  }
+
+  private ensureContext(tryResume = true): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    this.installGlobalHooks();
+
+    if (this.ctx && (this.ctx.state as string) === 'closed') {
+      this.ctx = null;
+      this.masterGain = null;
+      this.compressor = null;
+      this.synthBuffers.clear();
+      this.remoteBuffers.clear();
+      this.loadingKeys.clear();
+      this.loadingIds.clear();
+    }
+
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return null;
       this.ctx = new AC();
+      this.masterGain = this.ctx.createGain();
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -8;
+      this.compressor.knee.value = 12;
+      this.compressor.ratio.value = 8;
+      this.compressor.attack.value = 0.002;
+      this.compressor.release.value = 0.12;
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+      this.syncMasterGain();
     }
-    if (this.ctx.state === 'suspended') {
+
+    if (tryResume && this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
   unlock() {
-    this.ensureContext();
+    this.ensureContext(true);
     this.preloadInitial();
   }
 
@@ -109,7 +221,10 @@ class SfxEngine {
         this.manifest = json;
         return json;
       })
-      .catch(() => null);
+      .catch(() => {
+        this.manifestPromise = null;
+        return null;
+      });
     return this.manifestPromise;
   }
 
@@ -131,14 +246,24 @@ class SfxEngine {
     const pending = this.loadingKeys.get(cacheKey);
     if (pending) return pending;
 
+    if (this.oggSupported === null) {
+      this.oggSupported = probeOggSupport();
+    }
+
     const task = (async () => {
-      // Try OGG first (compact & standard in Android WebView), then MP3 fallback
-      let buf = await this.fetchAndDecodeUrl(ctx, variant.ogg);
+      let buf: AudioBuffer | null = null;
+      if (this.oggSupported && variant.ogg) {
+        buf = await this.fetchAndDecodeUrl(ctx, variant.ogg);
+      }
       if (!buf && variant.mp3) {
         buf = await this.fetchAndDecodeUrl(ctx, variant.mp3);
       }
+      if (!buf && !this.oggSupported && variant.ogg) {
+        buf = await this.fetchAndDecodeUrl(ctx, variant.ogg);
+      }
       if (buf) {
         this.remoteBuffers.set(cacheKey, buf);
+        this.failedIds.delete(id);
         return buf;
       }
       return null;
@@ -150,29 +275,58 @@ class SfxEngine {
     return task;
   }
 
-  private ensureLoaded(id: SfxId) {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    this.loadManifest().then((m) => {
-      if (!m || !m.sounds[id]) return;
-      const entry = m.sounds[id];
-      entry.files.forEach((v, idx) => {
-        this.loadVariant(ctx, id, idx, v).then((buf) => {
-          if (!buf && idx === 0) {
-            this.failedIds.add(id);
-          }
-        });
+  private ensureLoaded(id: SfxId): Promise<void> {
+    if (this.loadingIds.has(id)) return Promise.resolve();
+    const ctx = this.ensureContext(false);
+    if (!ctx) return Promise.resolve();
+
+    const entryKnown = this.manifest?.sounds?.[id];
+    if (entryKnown) {
+      const allReady = entryKnown.files.every((_, idx) => this.remoteBuffers.has(`${id}#${idx}`));
+      if (allReady) return Promise.resolve();
+    }
+
+    this.loadingIds.add(id);
+    return this.loadManifest()
+      .then(async (m) => {
+        if (!m || !m.sounds[id]) return;
+        const entry = m.sounds[id];
+        const results = await Promise.all(
+          entry.files.map((v, idx) => this.loadVariant(ctx, id, idx, v))
+        );
+        if (results.every((b) => b === null)) {
+          this.failedIds.add(id);
+        }
+      })
+      .finally(() => {
+        this.loadingIds.delete(id);
       });
-    });
+  }
+
+  private scheduleRemainingPreload() {
+    if (this.backgroundPreloadStarted || typeof window === 'undefined') return;
+    this.backgroundPreloadStarted = true;
+    window.setTimeout(async () => {
+      const m = await this.loadManifest();
+      if (!m) return;
+      const allIds = Object.values(SfxId);
+      const batchSize = 4;
+      for (let i = 0; i < allIds.length; i += batchSize) {
+        const chunk = allIds.slice(i, i + batchSize);
+        await Promise.all(chunk.map((id) => this.ensureLoaded(id)));
+      }
+    }, 350);
   }
 
   preloadInitial() {
     if (typeof window === 'undefined') return;
+    this.ensureContext(false);
     if (!this.preloadedOnce) {
       this.preloadedOnce = true;
-      for (const id of ESSENTIAL_PRELOAD) {
-        this.ensureLoaded(id);
+      for (const id of PRIORITY_PRELOAD) {
+        void this.ensureLoaded(id);
       }
+      this.scheduleRemainingPreload();
     }
     const prefs = Prefs.get();
     this.preloadEffectStyle(prefs.effectStyleWhite);
@@ -185,7 +339,7 @@ class SfxEngine {
     const ids = EFFECT_STYLE_IDS[styleId];
     if (!ids) return;
     for (const id of ids) {
-      this.ensureLoaded(id);
+      void this.ensureLoaded(id);
     }
   }
 
@@ -500,29 +654,29 @@ class SfxEngine {
           idx = (this.rrCursor.get(id) ?? 0) % entry.files.length;
           this.rrCursor.set(id, idx + 1);
         }
-        const loaded = this.remoteBuffers.get(`${id}#${idx}`) ?? this.remoteBuffers.get(`${id}#0`);
+        let loaded = this.remoteBuffers.get(`${id}#${idx}`);
+        if (!loaded) {
+          for (let j = 0; j < entry.files.length; j++) {
+            const candidate = this.remoteBuffers.get(`${id}#${j}`);
+            if (candidate) {
+              loaded = candidate;
+              break;
+            }
+          }
+        }
         if (loaded) {
           const jitter = entry.pitchJitter ?? 0;
           const rate = jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1;
           return { buffer: loaded, rate };
         }
       }
-      // Lazy-load file in background for subsequent plays while returning fallback immediately
-      this.ensureLoaded(id);
+      void this.ensureLoaded(id);
     }
     return { buffer: this.getSynthBuffer(ctx, id), rate: 1 };
   }
 
-  play(id: SfxId) {
-    const prefs = Prefs.get();
-    if (!prefs.sound) return;
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const prevT = this.lastPlayedAt.get(id) ?? 0;
-    if (now - prevT < 28) return; // Anti-stack debounce guard
-    this.lastPlayedAt.set(id, now);
-
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+  private startVoice(ctx: AudioContext, id: SfxId) {
+    if (!this.masterGain || (ctx.state as string) !== 'running') return;
     try {
       const { buffer, rate } = this.pickBufferAndRate(ctx, id);
       const src = ctx.createBufferSource();
@@ -531,17 +685,31 @@ class SfxEngine {
         src.playbackRate.value = rate;
       }
       const gain = ctx.createGain();
-      gain.gain.value = Math.max(0, Math.min(1, prefs.volume / 100));
+      gain.gain.value = 1;
       src.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.masterGain);
+
       const list = this.active.get(id) ?? [];
-      list.push(src);
+      while (list.length >= MAX_VOICES_PER_ID) {
+        const oldest = list.shift();
+        if (oldest) this.stopVoiceImmediate(oldest);
+      }
+      const voice: ActiveVoice = { src, gain };
+      list.push(voice);
       this.active.set(id, list);
+
       src.onended = () => {
         const arr = this.active.get(id);
         if (arr) {
-          const idx = arr.indexOf(src);
+          const idx = arr.indexOf(voice);
           if (idx >= 0) arr.splice(idx, 1);
+          if (arr.length === 0) this.active.delete(id);
+        }
+        try {
+          src.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore disconnect errors
         }
       };
       src.start();
@@ -550,17 +718,62 @@ class SfxEngine {
     }
   }
 
+  private stopVoiceImmediate(voice: ActiveVoice) {
+    try {
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        voice.gain.gain.cancelScheduledValues(now);
+        voice.gain.gain.setValueAtTime(voice.gain.gain.value, now);
+        voice.gain.gain.linearRampToValueAtTime(0, now + 0.015);
+        voice.src.stop(now + 0.018);
+      } else {
+        voice.src.stop();
+      }
+    } catch {
+      // ignore already stopped
+    }
+  }
+
+  play(id: SfxId) {
+    const prefs = Prefs.get();
+    if (!prefs.sound || prefs.volume <= 0) return;
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const minGap = id === SfxId.CLICK || id === SfxId.SELECT || id === SfxId.TICK ? 42 : 28;
+    const prevT = this.lastPlayedAt.get(id) ?? 0;
+    if (now - prevT < minGap) return;
+    this.lastPlayedAt.set(id, now);
+
+    const ctx = this.ensureContext(true);
+    if (!ctx) return;
+    this.syncMasterGain();
+
+    if (ctx.state === 'running') {
+      this.startVoice(ctx, id);
+      return;
+    }
+
+    // Never fire src.start() into a suspended AudioContext (that chops short SFX starts).
+    // Wait briefly for resume() to complete inside the gesture/focus window.
+    const startedAt = now;
+    ctx
+      .resume()
+      .then(() => {
+        if ((ctx.state as string) !== 'running') return;
+        const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+        if (elapsed > 260) return;
+        this.startVoice(ctx, id);
+      })
+      .catch(() => {});
+  }
+
   stop(id: SfxId) {
     const list = this.active.get(id);
     if (!list) return;
-    for (const s of list) {
-      try {
-        s.stop();
-      } catch {
-        // ignore
-      }
-    }
     this.active.delete(id);
+    for (const v of list) {
+      this.stopVoiceImmediate(v);
+    }
   }
 
   playEffect(event: 'select' | 'move' | 'land' | 'capture', styleId?: number) {
@@ -602,7 +815,8 @@ class SfxEngine {
   }
 
   stopAll() {
-    for (const id of this.active.keys()) {
+    const keys = Array.from(this.active.keys());
+    for (const id of keys) {
       this.stop(id);
     }
   }

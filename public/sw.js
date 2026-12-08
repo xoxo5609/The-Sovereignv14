@@ -27,8 +27,8 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  // Let audio stream straight from the network/app bundle (Range requests, never cached here)
-  if (event.request.headers.has('range') || /\.(mp3|ogg|m4a|wav)$/i.test(url.pathname)) return;
+  // Let Range requests and long streaming menu music stream straight from network/bundle
+  if (event.request.headers.has('range') || /\/assets\/audio\/music\//i.test(url.pathname)) return;
 
   event.respondWith(
     fetch(event.request)
