@@ -205,9 +205,7 @@ export default function App() {
         Sfx.stopAll();
       } else {
         lastTickRef.current = performance.now();
-        if (onlineMode) {
-          void onlineSession.onAppResume();
-        }
+        void onlineSession.onAppResume();
       }
       boardRef.current?.setTimerPaused(
         document.hidden || confirmMode !== null || appearanceOpen || onlinePaused
@@ -215,7 +213,7 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [confirmMode, appearanceOpen, onlinePaused, onlineMode, onlineSession]);
+  }, [confirmMode, appearanceOpen, onlinePaused, onlineSession]);
 
   // Total play-time clock while in GAME
   useEffect(() => {
@@ -353,6 +351,9 @@ export default function App() {
         setOnlineLocalWhite(localWhite);
         setBotPlayerWhite(localWhite);
         setActiveFide(cfg.fide);
+        setPromoWhite(null);
+        setConfirmMode(null);
+        setOnlineMenuOpen(false);
         setGameOverResult(null);
         setReportOpen(false);
         lastMovePayloadRef.current = null;
@@ -360,6 +361,16 @@ export default function App() {
         boardRef.current?.setFideRules(cfg.fide);
         boardRef.current?.newGame();
         resetElapsed();
+      },
+      onReturnToLobby: () => {
+        cancelBotWork();
+        setPromoWhite(null);
+        setGameOverResult(null);
+        setReportOpen(false);
+        setConfirmMode(null);
+        setOnlineMenuOpen(false);
+        setOnlineMode(false);
+        setScreen('ONLINE_LOBBY');
       },
       onConfigSynced: (cfg, localWhite) => {
         setOnlineLocalWhite(localWhite);
@@ -379,11 +390,26 @@ export default function App() {
         setPendingOnlineRec(OnlineStore.loadSessionRecord());
       },
     });
-  }, [onlineSession, resetElapsed, startOnlineGame]);
+  }, [cancelBotWork, onlineSession, resetElapsed, startOnlineGame]);
+
+  // If Host kept room open in background and a peer reconnects into LOBBY_READY, bring Host right to OnlineLobby
+  useEffect(() => {
+    if (onlineSnap.phase !== 'LOBBY_READY') return;
+    if (screen === 'MENU' || screen === 'ABOUT' || (screen === 'GAME' && gameOverResult !== null)) {
+      setGameOverResult(null);
+      setReportOpen(false);
+      setConfirmMode(null);
+      setOnlineMode(false);
+      setScreen('ONLINE_LOBBY');
+    }
+  }, [onlineSnap.phase, screen, gameOverResult]);
 
   const startGame = useCallback(
     (isBot: boolean, playerWhite: boolean, level: BotLevel, resume: SavedGame | null = null) => {
       cancelBotWork();
+      if (onlineSession.getSnapshot().phase !== 'IDLE') {
+        void onlineSession.closeRoom();
+      }
       setBotMode(isBot);
       setOnlineMode(false);
       setBotPlayerWhite(playerWhite);
@@ -450,13 +476,14 @@ export default function App() {
         refreshHistory();
       }
       if (onlineMode) {
+        onlineSession.markMatchEnded();
         OnlineStore.clearAll();
         setSavedGame(null);
         setPendingOnlineRec(null);
       }
       setGameOverResult(res);
     },
-    [botMode, botPlayerWhite, cancelBotWork, onlineLocalWhite, onlineMode, onlineSnap.peerName, refreshHistory]
+    [botMode, botPlayerWhite, cancelBotWork, onlineLocalWhite, onlineMode, onlineSession, onlineSnap.peerName, refreshHistory]
   );
 
   const handlePersist = useCallback(
@@ -617,12 +644,24 @@ export default function App() {
           onlineResumeLabel={
             onlineSavedRec ? `กลับเข้าเกมออนไลน์ที่ค้างอยู่ (${onlineSavedRec.meta.peerName})` : null
           }
+          hostRoomInfo={
+            onlineSnap.hasOpenHostRoom
+              ? {
+                  roomCode: onlineSnap.roomCode,
+                  roomTag: onlineSnap.roomTag,
+                  connectedPeerName: onlineSnap.phase === 'LOBBY_READY' ? onlineSnap.peerName || 'เพื่อน' : null,
+                  bluetoothEnabled: onlineSnap.bluetoothEnabled,
+                }
+              : null
+          }
           resumeLabel={
             offlineSavedGame
               ? `เล่นต่อเกมที่ค้างไว้ (${offlineSavedGame.botMode ? 'กับบอท' : '2 คน'} • ${offlineSavedGame.plies} ตา)`
               : null
           }
           onOnlineResume={resumePendingOnline}
+          onOpenHostRoom={() => setScreen('ONLINE_LOBBY')}
+          onCloseHostRoom={() => void onlineSession.closeRoom()}
           onResume={() => {
             const g = SavedGameStore.load();
             if (!g || g.online) {
@@ -742,7 +781,13 @@ export default function App() {
           session={onlineSession}
           snap={onlineSnap}
           onBack={() => {
-            void onlineSession.resetToIdle();
+            if (onlineSnap.role === 'host' && (onlineSnap.phase === 'HOSTING' || onlineSnap.phase === 'LOBBY_READY')) {
+              void onlineSession.keepHostingInBackground();
+            } else if (onlineSnap.phase === 'LOBBY_READY') {
+              void onlineSession.closeRoom();
+            } else {
+              void onlineSession.resetToIdle();
+            }
             setScreen('MENU');
           }}
         />
@@ -1245,7 +1290,9 @@ export default function App() {
           title="กลับสู่เมนูหลัก?"
           message={
             onlineMode
-              ? 'หากออกตอนนี้ ระบบจะแจ้งเพื่อนว่าคุณออกจากห้อง'
+              ? matchState.gameOver && onlineSnap.role === 'host'
+                ? 'กลับไปที่เมนูหลัก โดยระบบจะเปิดห้องบลูทูธค้างไว้ให้เพื่อนกลับเข้ามาได้'
+                : 'หากออกตอนนี้ ระบบจะแจ้งเพื่อนว่าคุณออกจากห้อง'
               : matchState.plies > 0 && !matchState.gameOver
                 ? 'เกมจะถูกบันทึกไว้ และเล่นต่อได้จากเมนูหลัก'
                 : 'กลับไปที่เมนูหลัก'
@@ -1253,7 +1300,13 @@ export default function App() {
           confirmLabel="กลับเมนู"
           cancelLabel="เล่นต่อ"
           onConfirm={() => {
-            if (onlineMode) void onlineSession.leaveMatch();
+            if (onlineMode) {
+              if (matchState.gameOver && onlineSnap.role === 'host') {
+                void onlineSession.keepHostingInBackground();
+              } else {
+                void onlineSession.leaveMatch();
+              }
+            }
             goMenu();
           }}
           onCancel={() => setConfirmMode(null)}
@@ -1370,6 +1423,42 @@ export default function App() {
         <GameOverModal
           accent={accent}
           result={gameOverResult}
+          online={
+            onlineMode
+              ? {
+                  snap: onlineSnap,
+                  onReturnToLobby: () => {
+                    void onlineSession.returnToLobby();
+                    setGameOverResult(null);
+                    setReportOpen(false);
+                    setOnlineMode(false);
+                    setScreen('ONLINE_LOBBY');
+                  },
+                  onQuickRejoin: () => {
+                    setGameOverResult(null);
+                    setReportOpen(false);
+                    setOnlineMode(false);
+                    setScreen('ONLINE_LOBBY');
+                    if (onlineSnap.peerLeft) {
+                      void onlineSession.startDiscovering(settings.displayName);
+                    } else {
+                      void onlineSession.quickRejoinTrusted(onlineSnap.roomTag, settings.displayName);
+                    }
+                  },
+                  onKeepHostRoomAndMenu:
+                    onlineSnap.role === 'host'
+                      ? () => {
+                          void onlineSession.keepHostingInBackground();
+                          goMenu();
+                        }
+                      : undefined,
+                  onCloseRoomAndMenu: () => {
+                    void onlineSession.closeRoom();
+                    goMenu();
+                  },
+                }
+              : undefined
+          }
           onAgain={() => {
             if (onlineMode) {
               onlineSession.requestRematch();

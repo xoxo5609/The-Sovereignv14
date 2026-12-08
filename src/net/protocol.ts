@@ -27,6 +27,7 @@ export type MsgType =
   | 'CONFIG_RES'
   | 'REMATCH_REQ'
   | 'REMATCH_RES'
+  | 'RETURN_LOBBY'
   | 'GAME_END'
   | 'SNAPSHOT_REQ'
   | 'SNAPSHOT'
@@ -83,6 +84,7 @@ export interface PayloadMap {
   CONFIG_RES: { id: string; config: OnlineConfigPayload; ok: boolean };
   REMATCH_REQ: { id: string };
   REMATCH_RES: { id: string; ok: boolean };
+  RETURN_LOBBY: Record<string, never>;
   GAME_END: { kind: string; side: boolean | null };
   SNAPSHOT_REQ: Record<string, never>;
   SNAPSHOT: { game: SavedGame };
@@ -127,6 +129,7 @@ const VALID_MSG_TYPES = new Set<string>([
   'CONFIG_RES',
   'REMATCH_REQ',
   'REMATCH_RES',
+  'RETURN_LOBBY',
   'GAME_END',
   'SNAPSHOT_REQ',
   'SNAPSHOT',
@@ -239,6 +242,7 @@ function isValidPayload(t: MsgType, p: unknown): boolean {
       return isStr(p.id, 64, 1) && isValidConfig(p.config) && typeof p.ok === 'boolean';
     case 'GAME_END':
       return isStr(p.kind, 40, 1) && (p.side === null || typeof p.side === 'boolean');
+    case 'RETURN_LOBBY':
     case 'SNAPSHOT_REQ':
       return true;
     case 'SNAPSHOT':

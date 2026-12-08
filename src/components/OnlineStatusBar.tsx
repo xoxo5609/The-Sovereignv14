@@ -13,6 +13,7 @@ interface OnlineStatusBarProps {
 export function OnlineStatusBar({ accent, snap, localWhite, onOpenMenu }: OnlineStatusBarProps) {
   const accentCss = argbToCss(accent);
   const paused = snap.phase === 'PAUSED_DISCONNECTED';
+  const hosting = snap.phase === 'HOSTING';
   const signalText =
     snap.bandwidth === 'high'
       ? 'สัญญาณดีมาก'
@@ -27,7 +28,7 @@ export function OnlineStatusBar({ accent, snap, localWhite, onOpenMenu }: Online
       <div
         className="rounded-[10px] border px-2.5 py-1 flex items-center justify-between gap-2 bg-[#080C12]/90 backdrop-blur-sm"
         style={{
-          borderColor: paused ? 'rgba(245, 158, 11, 0.7)' : argbToCss(withAlpha(accent, 110)),
+          borderColor: paused || hosting ? 'rgba(245, 158, 11, 0.7)' : argbToCss(withAlpha(accent, 110)),
         }}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -37,9 +38,13 @@ export function OnlineStatusBar({ accent, snap, localWhite, onOpenMenu }: Online
             <Bluetooth className="w-3.5 h-3.5 shrink-0" style={{ color: accentCss }} />
           )}
           <span className="text-[11.5px] font-bold text-[#ECF2F4] truncate">
-            {paused ? `การเชื่อมต่อหลุด (${snap.peerName || 'เพื่อน'})` : `เชื่อมต่อแล้ว: ${snap.peerName || 'เพื่อน'}`}
+            {paused
+              ? `การเชื่อมต่อหลุด (${snap.peerName || 'เพื่อน'})`
+              : hosting
+                ? `ห้องยังเปิดรออยู่ (#${snap.roomTag})`
+                : `เชื่อมต่อแล้ว: ${snap.peerName || 'เพื่อน'}`}
           </span>
-          <span className="hidden sm:inline text-[11px] text-[#8FA0A6]">• {signalText}</span>
+          {!hosting && <span className="hidden sm:inline text-[11px] text-[#8FA0A6]">• {signalText}</span>}
           <span
             className="text-[11px] font-bold px-1.5 py-0.5 rounded-[5px] bg-white/[0.06]"
             style={{ color: accentCss }}

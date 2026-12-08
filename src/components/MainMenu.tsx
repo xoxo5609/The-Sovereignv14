@@ -12,8 +12,16 @@ interface MainMenuProps {
   /** Short description of an unfinished game (null = none). */
   resumeLabel?: string | null;
   onlineResumeLabel?: string | null;
+  hostRoomInfo?: {
+    roomCode: string;
+    roomTag: string;
+    connectedPeerName: string | null;
+    bluetoothEnabled: boolean;
+  } | null;
   onResume?: () => void;
   onOnlineResume?: () => void;
+  onOpenHostRoom?: () => void;
+  onCloseHostRoom?: () => void;
   onLocal: () => void;
   onBot: () => void;
   onBluetooth: () => void;
@@ -75,8 +83,11 @@ export function MainMenu({
   historyCount,
   resumeLabel,
   onlineResumeLabel,
+  hostRoomInfo,
   onResume,
   onOnlineResume,
+  onOpenHostRoom,
+  onCloseHostRoom,
   onLocal,
   onBot,
   onBluetooth,
@@ -144,6 +155,52 @@ export function MainMenu({
           }}
         >
           <div className="flex flex-col gap-2.5">
+            {hostRoomInfo && onOpenHostRoom && (
+              <div className="rounded-[13px] border border-emerald-400/45 bg-emerald-950/35 px-3 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-black text-emerald-200 flex items-center gap-1.5 truncate">
+                    <Bluetooth className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>
+                      {hostRoomInfo.connectedPeerName
+                        ? `เชื่อมต่อกับ ${hostRoomInfo.connectedPeerName} อยู่`
+                        : `ห้องเปิดอยู่ (#${hostRoomInfo.roomTag} • รหัส ${hostRoomInfo.roomCode})`}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-emerald-100/80 truncate mt-0.5">
+                    {hostRoomInfo.bluetoothEnabled
+                      ? 'เพื่อนที่เคยเข้าแล้วกดกลับเข้ามาได้ทันที'
+                      : 'บลูทูธปิดอยู่ — เปิดบลูทูธเพื่อให้เพื่อนเข้าห้องได้'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      Sfx.unlock();
+                      Sfx.play(SfxId.CLICK);
+                      onOpenHostRoom();
+                    }}
+                    style={{ backgroundColor: accentCss, color: '#070B0C' }}
+                    className="h-[32px] px-2.5 rounded-[8px] text-[12px] font-black cursor-pointer active:scale-95"
+                  >
+                    เข้าห้อง
+                  </button>
+                  {onCloseHostRoom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        Sfx.unlock();
+                        Sfx.play(SfxId.CLICK);
+                        onCloseHostRoom();
+                      }}
+                      className="h-[32px] px-2.5 rounded-[8px] border border-red-400/45 bg-red-950/40 text-[11.5px] font-bold text-red-200 cursor-pointer active:scale-95"
+                    >
+                      ปิด
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             {onlineResumeLabel && onOnlineResume && (
               <NeonButton
                 label={onlineResumeLabel}

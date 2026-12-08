@@ -6,7 +6,9 @@ import {
   ChevronLeft,
   Copy,
   Delete,
+  DoorOpen,
   Loader2,
+  LogOut,
   MapPin,
   QrCode,
   Radio,
@@ -14,7 +16,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Shuffle,
+  Trash2,
   Wifi,
+  Zap,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Prefs, SettingsState, argbToCss, clampDisplayName, formatSeconds } from '../engine/prefs';
@@ -159,6 +163,15 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
     await session.joinRoom(selectedEndpointId, pinDigits);
   };
 
+  const handleQuickRejoin = async (roomTag?: string) => {
+    Sfx.play(SfxId.CLICK);
+    const ok = await ensureNativeReady();
+    if (!ok) return;
+    setSelectedEndpointId(null);
+    setPinDigits('');
+    await session.quickRejoinTrusted(roomTag, cleanName);
+  };
+
   const lockoutSec = Math.max(0, Math.ceil((snap.lockoutUntilMs - nowMs) / 1000));
   const needsPerms = session.transport.kind === 'native' && perms && perms.state !== 'granted';
   const needsBt = session.transport.kind === 'native' && perms && !perms.bluetoothEnabled;
@@ -168,6 +181,7 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
 
   const sovereignEndpoints = snap.endpoints.filter((e) => e.isSovereign);
   const selectedEp = snap.endpoints.find((e) => e.endpointId === selectedEndpointId) || null;
+  const hostRoomPersistent = snap.role === 'host' && (snap.phase === 'HOSTING' || snap.phase === 'LOBBY_READY');
 
   return (
     <div className="relative z-10 w-full h-full flex flex-col bg-[#05070B]/95">
@@ -180,8 +194,10 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
           type="button"
           onClick={() => {
             Sfx.play(SfxId.CLICK);
-            if (snap.phase === 'IDLE') {
+            if (snap.phase === 'IDLE' || hostRoomPersistent) {
               onBack();
+            } else if (snap.phase === 'LOBBY_READY') {
+              void session.closeRoom();
             } else {
               void session.resetToIdle();
             }
@@ -193,7 +209,7 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
           className="h-[40px] px-3 rounded-[12px] border text-[13.5px] font-bold text-white transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center gap-1 whitespace-nowrap"
         >
           <ChevronLeft className="w-4 h-4" />
-          <span>{snap.phase === 'IDLE' ? 'เมนูหลัก' : 'ยกเลิก'}</span>
+          <span>{snap.phase === 'IDLE' || hostRoomPersistent ? 'เมนูหลัก' : 'ยกเลิก'}</span>
         </button>
 
         <h2
@@ -308,7 +324,14 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
             </div>
           )}
 
-          {/* PHASE: IDLE -> Name + Create / Join */}
+          {/* Notice Banner */}
+          {snap.notice && (
+            <div className="rounded-[12px] border border-cyan-400/40 bg-cyan-950/35 px-3.5 py-2.5 text-[12.5px] font-semibold text-cyan-100">
+              {snap.notice}
+            </div>
+          )}
+
+          {/* PHASE: IDLE -> Name + Trusted Rejoin + Create / Join */}
           {snap.phase === 'IDLE' && (
             <>
               <div
@@ -369,10 +392,53 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
                     <Bluetooth className="w-5 h-5" style={{ color: accentCss }} />
                   </div>
                   <p className="text-[12.5px] text-[#B6C3C7]">
-                    ค้นหาเครื่องเพื่อนที่เปิดห้องไว้ใกล้ ๆ แล้วกรอกรหัส 6 หลัก
+                    ค้นหาเครื่องเพื่อนที่เปิดห้องไว้ใกล้ ๆ (ห้องที่เคยเข้าแล้วแตะเข้าได้ทันทีไม่ต้องใส่รหัส)
                   </p>
                 </button>
               </div>
+
+              {snap.trustedRooms.length > 0 && (
+                <div className="rounded-[16px] border border-emerald-400/40 bg-emerald-950/25 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2 text-[13px] font-bold text-emerald-200">
+                    <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>ห้องที่เคยเชื่อมต่อ (เข้าได้ทันทีไม่ต้องใส่รหัสซ้ำ)</span>
+                  </div>
+                  <div className="space-y-2">
+                    {snap.trustedRooms.slice(0, 3).map((room) => (
+                      <div
+                        key={room.roomTag}
+                        className="rounded-[12px] border border-emerald-400/30 bg-[#060B0A] p-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-black text-white truncate">{room.peerName}</div>
+                          <div className="text-[11.5px] font-mono-num text-emerald-300/80">Room #{room.roomTag}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickRejoin(room.roomTag)}
+                            style={{ backgroundColor: accentCss, color: '#070B0C' }}
+                            className="h-[34px] px-3 rounded-[9px] text-[12.5px] font-black cursor-pointer active:scale-95"
+                          >
+                            เข้าห้องทันที
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              Sfx.play(SfxId.CLICK);
+                              session.forgetTrustedRoom(room.roomTag);
+                            }}
+                            title="ลืมห้องนี้"
+                            className="h-[34px] w-[34px] rounded-[9px] border border-white/15 bg-white/[0.04] text-[#9FB0B6] hover:text-red-300 flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           )}
 
@@ -441,13 +507,34 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
                 onChange={(patch) => session.updatePreGameConfig(patch)}
               />
 
-              <button
-                type="button"
-                onClick={() => void session.resetToIdle()}
-                className="w-full h-[44px] rounded-[12px] border border-red-400/50 bg-red-950/35 text-[14px] font-bold text-red-200 cursor-pointer active:scale-[0.98]"
-              >
-                ยกเลิกห้อง
-              </button>
+              <div className="rounded-[11px] border border-emerald-400/30 bg-emerald-950/25 px-3 py-2 text-[12px] text-emerald-200/95 leading-relaxed">
+                ห้องจะยังเปิดอยู่ตราบใดที่คุณยังอยู่ในแอพและเปิดบลูทูธ — เพื่อนที่เคยเข้าแล้วจะกดกลับเข้ามาได้ทันทีโดยไม่ต้องใส่รหัสซ้ำ
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    Sfx.play(SfxId.CLICK);
+                    onBack();
+                  }}
+                  className="w-full h-[44px] rounded-[12px] border border-white/20 bg-white/[0.06] text-[13.5px] font-bold text-white cursor-pointer active:scale-[0.98] flex items-center justify-center gap-1.5"
+                >
+                  <DoorOpen className="w-4 h-4" style={{ color: accentCss }} />
+                  <span>พับไปหน้าเมนู (เปิดห้องค้างไว้)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    Sfx.play(SfxId.CLICK);
+                    void session.closeRoom();
+                  }}
+                  className="w-full h-[44px] rounded-[12px] border border-red-400/50 bg-red-950/35 text-[13.5px] font-bold text-red-200 cursor-pointer active:scale-[0.98] flex items-center justify-center gap-1.5"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>ปิดห้อง</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -572,6 +659,21 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
                     </button>
                   </div>
 
+                  {snap.autoJoinRoomTag && (
+                    <div className="rounded-[11px] border border-emerald-400/40 bg-emerald-950/35 px-3 py-2 flex items-center justify-between gap-2 text-[12px] text-emerald-100">
+                      <span className="font-semibold">
+                        กำลังรอห้อง <strong className="font-mono-num">#{snap.autoJoinRoomTag}</strong> เพื่อเข้าอัตโนมัติ (ไม่ต้องใส่รหัส)…
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => session.cancelAutoJoin()}
+                        className="px-2.5 py-1 rounded-[7px] border border-white/20 text-[11px] font-bold text-white cursor-pointer shrink-0"
+                      >
+                        หยุดรอด่วน
+                      </button>
+                    </div>
+                  )}
+
                   {sovereignEndpoints.length === 0 ? (
                     <div className="py-8 text-center text-[13px] text-[#8FA0A6] rounded-[12px] border border-dashed border-white/15">
                       ยังไม่พบห้องเกม The Sovereign ในระยะบลูทูธ
@@ -581,29 +683,76 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {sovereignEndpoints.map((ep) => (
-                        <button
-                          key={ep.endpointId}
-                          type="button"
-                          onClick={() => {
-                            Sfx.play(SfxId.CLICK);
-                            setSelectedEndpointId(ep.endpointId);
-                            setPinDigits('');
-                          }}
-                          className="w-full rounded-[13px] border border-white/15 bg-[#080C0E] hover:border-white/35 p-3.5 flex items-center justify-between text-left transition-all active:scale-[0.98] cursor-pointer"
-                        >
-                          <div>
-                            <div className="text-[15.5px] font-black text-white">{ep.displayName}</div>
-                            <div className="text-[12px] font-mono-num text-[#8FA0A6]">Room Tag #{ep.roomTag}</div>
-                          </div>
-                          <span
-                            className="px-3 py-1.5 rounded-[9px] text-[12.5px] font-black"
-                            style={{ backgroundColor: accentCss, color: '#070B0C' }}
+                      {sovereignEndpoints.map((ep) => {
+                        const isTrusted = snap.trustedRooms.some((r) => r.roomTag === ep.roomTag);
+                        return (
+                          <div
+                            key={ep.endpointId}
+                            onClick={() => {
+                              Sfx.play(SfxId.CLICK);
+                              if (isTrusted) {
+                                void session.joinRoomTrusted(ep.endpointId, ep.roomTag);
+                              } else {
+                                setSelectedEndpointId(ep.endpointId);
+                                setPinDigits('');
+                              }
+                            }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                Sfx.play(SfxId.CLICK);
+                                if (isTrusted) {
+                                  void session.joinRoomTrusted(ep.endpointId, ep.roomTag);
+                                } else {
+                                  setSelectedEndpointId(ep.endpointId);
+                                  setPinDigits('');
+                                }
+                              }
+                            }}
+                            className={`w-full rounded-[13px] border bg-[#080C0E] hover:border-white/35 p-3.5 flex items-center justify-between gap-2 text-left transition-all active:scale-[0.98] cursor-pointer ${
+                              isTrusted ? 'border-emerald-400/50' : 'border-white/15'
+                            }`}
                           >
-                            กรอกรหัส
-                          </span>
-                        </button>
-                      ))}
+                            <div className="min-w-0">
+                              <div className="text-[15.5px] font-black text-white truncate">{ep.displayName}</div>
+                              <div className="text-[12px] font-mono-num text-[#8FA0A6]">Room Tag #{ep.roomTag}</div>
+                              {isTrusted && (
+                                <div className="text-[11.5px] font-bold text-emerald-300 mt-0.5 flex items-center gap-1">
+                                  <Zap className="w-3 h-3 shrink-0" />
+                                  <span>เคยเชื่อมต่อแล้ว • แตะเข้าได้เลยไม่ต้องใส่รหัส</span>
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isTrusted && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    Sfx.play(SfxId.CLICK);
+                                    setSelectedEndpointId(ep.endpointId);
+                                    setPinDigits('');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-[9px] border border-white/15 bg-white/[0.04] text-[11.5px] font-bold text-[#C6D2D6] cursor-pointer"
+                                >
+                                  ใส่รหัส
+                                </button>
+                              )}
+                              <span
+                                className="px-3 py-1.5 rounded-[9px] text-[12.5px] font-black"
+                                style={{
+                                  backgroundColor: isTrusted ? '#10B981' : accentCss,
+                                  color: '#070B0C',
+                                }}
+                              >
+                                {isTrusted ? 'เข้าห้องทันที' : 'กรอกรหัส'}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -712,6 +861,47 @@ export function OnlineLobby({ accent, settings, session, snap, onBack }: OnlineL
                     }`}
                   >
                     {snap.peerReady ? 'เริ่มเกมทันที!' : 'รอเพื่อนกดพร้อม…'}
+                  </button>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-white/10 flex flex-col sm:flex-row gap-2">
+                {snap.role === 'host' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        Sfx.play(SfxId.CLICK);
+                        onBack();
+                      }}
+                      className="flex-1 h-[40px] rounded-[11px] border border-white/15 bg-white/[0.05] text-[13px] font-bold text-white cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <DoorOpen className="w-4 h-4" style={{ color: accentCss }} />
+                      <span>พับไปหน้าเมนู (ห้องยังเปิดอยู่)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        Sfx.play(SfxId.CLICK);
+                        void session.closeRoom();
+                      }}
+                      className="sm:w-[140px] h-[40px] rounded-[11px] border border-red-400/45 bg-red-950/35 text-[13px] font-bold text-red-200 cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>ปิดห้อง</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      Sfx.play(SfxId.CLICK);
+                      void session.closeRoom();
+                    }}
+                    className="w-full h-[40px] rounded-[11px] border border-red-400/45 bg-red-950/35 text-[13px] font-bold text-red-200 cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>ออกจากห้อง (กลับเข้าได้ใหม่โดยไม่ต้องใส่รหัส)</span>
                   </button>
                 )}
               </div>

@@ -258,3 +258,87 @@ test('disconnect pauses game and reconnect reconciles 0-ply and >1-ply differenc
     guest.destroy();
   }
 });
+
+test('game end keeps room open: returnToLobby, simultaneous rematch, and passwordless trusted rejoin work', async () => {
+  const [tHost, tGuest] = createMemoryTransportPair(0);
+  let rematchCount = 0;
+  let lobbyReturns = 0;
+
+  const host = new OnlineSession(tHost, {
+    onRemoteRematchAccepted: () => rematchCount++,
+    onReturnToLobby: () => lobbyReturns++,
+  });
+  const guest = new OnlineSession(tGuest, {
+    onRemoteRematchAccepted: () => rematchCount++,
+    onReturnToLobby: () => lobbyReturns++,
+  });
+
+  try {
+    await host.hostRoom('HostA');
+    const originalCode = host.getSnapshot().roomCode;
+    const originalTag = host.getSnapshot().roomTag;
+
+    await guest.startDiscovering('GuestB');
+    await flush();
+    const ok = await guest.joinRoom(tHost.id, originalCode);
+    assert.equal(ok, true);
+    await flush(35);
+
+    // Guest remembers this room as trusted right after AUTH_OK
+    assert.equal(guest.isRoomTrusted(originalTag), true);
+
+    guest.toggleReady(true);
+    host.startMatch();
+    await flush(25);
+
+    // End match -> both stay connected in ENDED
+    host.markMatchEnded();
+    guest.markMatchEnded();
+    assert.equal(host.getSnapshot().phase, 'ENDED');
+    assert.equal(guest.getSnapshot().phase, 'ENDED');
+
+    // Simultaneous rematch -> auto-accepts and enters ACTIVE without disconnect
+    host.requestRematch();
+    guest.requestRematch();
+    await flush(30);
+    assert.equal(host.getSnapshot().phase, 'ACTIVE');
+    assert.equal(guest.getSnapshot().phase, 'ACTIVE');
+    assert.equal(rematchCount, 2);
+
+    // End second match and return to lobby without dropping connection
+    host.markMatchEnded();
+    guest.markMatchEnded();
+    await host.returnToLobby();
+    await flush(30);
+    assert.equal(host.getSnapshot().phase, 'LOBBY_READY');
+    assert.equal(guest.getSnapshot().phase, 'LOBBY_READY');
+    assert.equal(lobbyReturns, 2);
+
+    // Guest leaves to menu -> Host room stays open with same roomCode & roomTag
+    await guest.closeRoom();
+    await flush(130);
+    assert.equal(host.getSnapshot().phase, 'HOSTING');
+    assert.equal(host.getSnapshot().roomCode, originalCode);
+    assert.equal(host.getSnapshot().roomTag, originalTag);
+    assert.equal(host.getSnapshot().hasOpenHostRoom, true);
+
+    // Host toggles Bluetooth off & back on -> room stays intact and resumes advertising
+    tHost.setSimulatedBluetooth(false);
+    await flush(20);
+    assert.equal(host.getSnapshot().hasOpenHostRoom, true);
+    tHost.setSimulatedBluetooth(true);
+    await flush(20);
+
+    // Guest returns and rejoins WITHOUT entering PIN via quickRejoinTrusted
+    const rejoined = await guest.quickRejoinTrusted(originalTag, 'GuestB');
+    assert.equal(rejoined, true);
+    await flush(60);
+    assert.equal(host.getSnapshot().phase, 'LOBBY_READY');
+    assert.equal(guest.getSnapshot().phase, 'LOBBY_READY');
+    assert.equal(host.getSnapshot().roomCode, originalCode);
+  } finally {
+    host.destroy();
+    guest.destroy();
+  }
+});
+

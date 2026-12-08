@@ -7,6 +7,7 @@ import {
   randomNonce,
   randomSessionId,
 } from './crypto';
+import { OnlineStore, TrustedOnlineRoom } from './onlineStore';
 import {
   encodeEnvelope,
   MovePayload,
@@ -24,7 +25,6 @@ import {
   DiscoveredEndpoint,
   sanitizePeerName,
   Transport,
-  TransportErrorPayload,
   TransportEvent,
 } from './transport';
 
@@ -70,6 +70,10 @@ export interface OnlineSessionSnapshot {
   peerLeft: boolean;
   incomingRequest: IncomingPeerRequest | null;
   waitingResponseFor: PendingRequestKind | null;
+  trustedRooms: TrustedOnlineRoom[];
+  autoJoinRoomTag: string | null;
+  hasOpenHostRoom: boolean;
+  bluetoothEnabled: boolean;
 }
 
 export interface ResumeBoardInfo {
@@ -89,6 +93,7 @@ export interface OnlineSessionCallbacks {
   onRemoteDrawAccepted?: () => void;
   onRemoteResign?: (resigningWhite: boolean) => void;
   onRemoteRematchAccepted?: (config: OnlineConfigPayload, localWhite: boolean) => void;
+  onReturnToLobby?: () => void;
   onConfigSynced?: (config: OnlineConfigPayload, localWhite: boolean) => void;
   onPersistNeeded?: (meta: OnlineSavedMeta, config: OnlineConfigPayload) => void;
 }
@@ -119,6 +124,12 @@ export class OnlineSession {
   private connectingEndpointId: string | null = null;
 
   private endpoints = new Map<string, DiscoveredEndpoint>();
+  private trustedRooms = new Map<string, TrustedOnlineRoom>();
+  private autoJoinRoomTag: string | null = null;
+  private usedTrustedAutoAuth = false;
+  private suppressNextLocalDisconnect = false;
+  private bluetoothEnabled = true;
+
   private config: OnlineConfigPayload = {
     hostWhite: true,
     fide: false,
@@ -136,6 +147,7 @@ export class OnlineSession {
   private peerLeft = false;
   private incomingRequest: IncomingPeerRequest | null = null;
   private waitingResponseFor: PendingRequestKind | null = null;
+  private pendingRematchReqId: string | null = null;
 
   // Handshake state
   private pendingNonceA = '';
@@ -157,7 +169,17 @@ export class OnlineSession {
   constructor(transport: Transport, callbacks: OnlineSessionCallbacks = {}) {
     this.transport = transport;
     this.cb = callbacks;
+    for (const r of OnlineStore.loadTrustedRooms()) {
+      this.trustedRooms.set(r.roomTag, r);
+    }
     this.unsubTransport = this.transport.subscribe((ev) => this.handleTransportEvent(ev));
+    void this.transport
+      .isBluetoothEnabled()
+      .then((on) => {
+        this.bluetoothEnabled = on;
+        this.emitState();
+      })
+      .catch(() => undefined);
   }
 
   setCallbacks(callbacks: OnlineSessionCallbacks) {
@@ -173,6 +195,7 @@ export class OnlineSession {
   }
 
   getSnapshot(): OnlineSessionSnapshot {
+    const trustedList = Array.from(this.trustedRooms.values()).sort((a, b) => b.savedAt - a.savedAt);
     return {
       phase: this.phase,
       role: this.role,
@@ -194,7 +217,29 @@ export class OnlineSession {
       peerLeft: this.peerLeft,
       incomingRequest: this.incomingRequest ? { ...this.incomingRequest } : null,
       waitingResponseFor: this.waitingResponseFor,
+      trustedRooms: trustedList,
+      autoJoinRoomTag: this.autoJoinRoomTag,
+      hasOpenHostRoom: this.role === 'host' && this.roomCode.length > 0 && this.phase !== 'IDLE',
+      bluetoothEnabled: this.bluetoothEnabled,
     };
+  }
+
+  getTrustedRoom(roomTag: string): TrustedOnlineRoom | null {
+    if (!roomTag) return null;
+    return this.trustedRooms.get(roomTag) ?? OnlineStore.getTrustedRoom(roomTag);
+  }
+
+  isRoomTrusted(roomTag: string): boolean {
+    return this.getTrustedRoom(roomTag) !== null;
+  }
+
+  forgetTrustedRoom(roomTag: string) {
+    this.trustedRooms.delete(roomTag);
+    OnlineStore.removeTrustedRoom(roomTag);
+    if (this.autoJoinRoomTag === roomTag) {
+      this.autoJoinRoomTag = null;
+    }
+    this.emitState();
   }
 
   getSavedMeta(): OnlineSavedMeta | null {
@@ -239,6 +284,27 @@ export class OnlineSession {
     }
   }
 
+  private clearMatchTimersOnly() {
+    if (this.pingTimer !== null) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    if (this.countdownTimer !== null) {
+      clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+    }
+    if (this.pendingMove?.timer) {
+      clearTimeout(this.pendingMove.timer);
+      this.pendingMove.timer = null;
+    }
+    if (this.snapshotWaitTimer !== null) {
+      clearTimeout(this.snapshotWaitTimer);
+      this.snapshotWaitTimer = null;
+    }
+    this.pendingMove = null;
+    this.countdownSec = 0;
+  }
+
   private sendMsg<T extends keyof PayloadMap>(t: T, p: PayloadMap[T]): Promise<void> {
     this.seq++;
     const env: WireEnvelope<T> = {
@@ -252,6 +318,19 @@ export class OnlineSession {
     return this.transport.send(raw).catch(() => {
       // Transport disconnect handler handles failures
     });
+  }
+
+  private rememberTrustedRoom(sessionId: string) {
+    if (this.role !== 'guest' || !this.roomTag || !this.codeHash) return;
+    const rec: TrustedOnlineRoom = {
+      roomTag: this.roomTag,
+      codeHash: this.codeHash,
+      sessionId,
+      peerName: this.peerName || 'เพื่อน',
+      savedAt: Date.now(),
+    };
+    this.trustedRooms.set(rec.roomTag, rec);
+    OnlineStore.saveTrustedRoom(rec);
   }
 
   async hostRoom(displayName: string, initialConfig?: Partial<OnlineConfigPayload>): Promise<void> {
@@ -275,16 +354,24 @@ export class OnlineSession {
     await this.transport.startHosting({ displayName: this.myName, roomTag: this.roomTag });
   }
 
-  async startDiscovering(displayName: string): Promise<void> {
+  async startDiscovering(displayName: string, opts?: { autoJoinRoomTag?: string | null }): Promise<void> {
+    const keepAutoTag = opts?.autoJoinRoomTag ?? null;
     await this.resetToIdle();
     this.role = 'guest';
     this.myName = sanitizePeerName(displayName);
+    this.autoJoinRoomTag = keepAutoTag;
     this.phase = 'DISCOVERING';
     this.error = null;
-    this.notice = null;
+    this.notice = keepAutoTag ? `กำลังค้นหาห้อง #${keepAutoTag} เพื่อเข้าอัตโนมัติ…` : null;
     this.endpoints.clear();
     this.emitState();
     await this.transport.startDiscovery();
+  }
+
+  cancelAutoJoin() {
+    this.autoJoinRoomTag = null;
+    this.notice = null;
+    this.emitState();
   }
 
   async joinRoom(endpointId: string, pinCode: string, now = Date.now()): Promise<boolean> {
@@ -304,7 +391,11 @@ export class OnlineSession {
     this.roomCode = cleanPin;
     this.roomTag = computeRoomTag(cleanPin);
     this.codeHash = deriveCodeHash(cleanPin);
+    this.usedTrustedAutoAuth = false;
+    this.autoJoinRoomTag = null;
+    this.isResumingReconnect = false;
     this.error = null;
+    this.notice = null;
     this.connectingEndpointId = endpointId;
     this.phase = 'CONNECTING';
     this.emitState();
@@ -312,7 +403,7 @@ export class OnlineSession {
       await this.transport.stopDiscovery();
       await this.transport.connect(endpointId);
       return true;
-    } catch (e) {
+    } catch {
       this.connectingEndpointId = null;
       this.phase = 'DISCOVERING';
       this.error = 'ไม่สามารถเชื่อมต่อห้องได้ กรุณาลองใหม่';
@@ -320,6 +411,55 @@ export class OnlineSession {
       await this.transport.startDiscovery().catch(() => undefined);
       return false;
     }
+  }
+
+  async joinRoomTrusted(endpointId: string, roomTag: string): Promise<boolean> {
+    const trusted = this.getTrustedRoom(roomTag);
+    if (!trusted) {
+      this.error = 'ไม่พบข้อมูลห้องที่เคยเชื่อมต่อ กรุณากรอกรหัส 6 หลัก';
+      this.emitState();
+      return false;
+    }
+    this.role = 'guest';
+    this.roomCode = '';
+    this.roomTag = trusted.roomTag;
+    this.codeHash = trusted.codeHash;
+    this.peerName = trusted.peerName;
+    this.usedTrustedAutoAuth = true;
+    this.autoJoinRoomTag = null;
+    this.isResumingReconnect = false;
+    this.peerLeft = false;
+    this.error = null;
+    this.notice = 'กำลังเข้าห้องที่เคยเชื่อมต่อ (ไม่ต้องใส่รหัส)…';
+    this.connectingEndpointId = endpointId;
+    this.phase = 'CONNECTING';
+    this.emitState();
+    try {
+      await this.transport.stopDiscovery();
+      await this.transport.connect(endpointId);
+      return true;
+    } catch {
+      this.connectingEndpointId = null;
+      this.usedTrustedAutoAuth = false;
+      this.phase = 'DISCOVERING';
+      this.error = 'ไม่สามารถเชื่อมต่อห้องได้ กรุณาลองใหม่';
+      this.emitState();
+      await this.transport.startDiscovery().catch(() => undefined);
+      return false;
+    }
+  }
+
+  async quickRejoinTrusted(roomTag?: string, displayName?: string): Promise<boolean> {
+    const target =
+      (roomTag ? this.getTrustedRoom(roomTag) : null) ??
+      Array.from(this.trustedRooms.values()).sort((a, b) => b.savedAt - a.savedAt)[0] ??
+      null;
+    if (!target) {
+      await this.startDiscovering(displayName ?? this.myName);
+      return false;
+    }
+    await this.startDiscovering(displayName ?? this.myName, { autoJoinRoomTag: target.roomTag });
+    return true;
   }
 
   async resumeFromSaved(
@@ -375,12 +515,27 @@ export class OnlineSession {
   async onAppResume(): Promise<void> {
     if (this.phase === 'PAUSED_DISCONNECTED') {
       await this.reconnectNow();
+      return;
+    }
+    if (this.role === 'host' && this.phase === 'HOSTING' && this.roomCode) {
+      try {
+        const bt = await this.transport.isBluetoothEnabled();
+        this.bluetoothEnabled = bt;
+        if (bt) {
+          await this.transport.startHosting({ displayName: this.myName, roomTag: this.roomTag });
+        }
+        this.emitState();
+      } catch {
+        // ignore resume errors
+      }
     }
   }
 
   async resetToIdle(): Promise<void> {
     this.clearTimers();
+    this.suppressNextLocalDisconnect = true;
     await this.transport.disconnect().catch(() => undefined);
+    this.suppressNextLocalDisconnect = false;
     this.guard.reset();
     this.seq = 0;
     this.phase = 'IDLE';
@@ -400,7 +555,149 @@ export class OnlineSession {
     this.incomingRequest = null;
     this.waitingResponseFor = null;
     this.isResumingReconnect = false;
+    this.autoJoinRoomTag = null;
+    this.usedTrustedAutoAuth = false;
+    this.authDone = false;
+    this.peerHelloOk = false;
+    this.pendingNonceA = '';
+    this.receivedNonceA = null;
     this.endpoints.clear();
+    this.emitState();
+  }
+
+  private async reopenHostRoom(noticeMsg: string | null): Promise<void> {
+    if (this.role !== 'host' || !this.roomCode) return;
+    this.clearTimers();
+    this.suppressNextLocalDisconnect = true;
+    await this.transport.disconnect().catch(() => undefined);
+    this.suppressNextLocalDisconnect = false;
+    this.guard.reset();
+    this.activeEndpointId = null;
+    this.connectingEndpointId = null;
+    this.myReady = false;
+    this.peerReady = false;
+    this.pendingMove = null;
+    this.lastLocalOrRemoteMove = null;
+    this.peerLeft = false;
+    this.incomingRequest = null;
+    this.waitingResponseFor = null;
+    this.isResumingReconnect = false;
+    this.authDone = false;
+    this.peerHelloOk = false;
+    this.pendingNonceA = '';
+    this.receivedNonceA = null;
+    this.phase = 'HOSTING';
+    this.error = null;
+    this.notice = noticeMsg;
+    this.emitState();
+    try {
+      const bt = await this.transport.isBluetoothEnabled();
+      this.bluetoothEnabled = bt;
+      if (bt) {
+        await this.transport.startHosting({ displayName: this.myName, roomTag: this.roomTag });
+      } else {
+        this.notice = 'บลูทูธถูกปิด — เปิดบลูทูธเพื่อให้เพื่อนเข้าห้องได้';
+        this.emitState();
+      }
+    } catch {
+      this.error = 'กรุณาตรวจสอบว่าเปิดบลูทูธและสิทธิ์อุปกรณ์ใกล้เคียงแล้ว';
+      this.emitState();
+    }
+  }
+
+  async keepHostingInBackground(): Promise<void> {
+    if (this.role !== 'host' || !this.roomCode) return;
+    if (this.phase === 'HOSTING') {
+      this.notice = 'ห้องยังเปิดอยู่ — เพื่อนที่เคยเข้าแล้วกดเข้าได้ทันทีไม่ต้องใส่รหัส';
+      this.emitState();
+      if (this.bluetoothEnabled) {
+        await this.transport.startHosting({ displayName: this.myName, roomTag: this.roomTag }).catch(() => undefined);
+      }
+      return;
+    }
+    if (this.phase === 'LOBBY_READY' && this.activeEndpointId && this.authDone) {
+      // Keep the live connection while Host visits the menu
+      this.notice = 'ห้องยังเชื่อมต่ออยู่';
+      this.emitState();
+      return;
+    }
+    if (this.activeEndpointId && this.authDone) {
+      await this.sendMsg('BYE', { reason: 'host_waiting' }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 90));
+    }
+    await this.reopenHostRoom('ห้องยังเปิดอยู่ — เพื่อนที่เคยเข้าแล้วกดเข้าได้ทันทีไม่ต้องใส่รหัส');
+  }
+
+  markMatchEnded(): void {
+    if (this.phase === 'IDLE' || this.phase === 'HOSTING' || this.phase === 'DISCOVERING') return;
+    if (this.pendingMove?.timer) {
+      clearTimeout(this.pendingMove.timer);
+      this.pendingMove.timer = null;
+    }
+    this.pendingMove = null;
+    this.cancelSnapshotOverdueTimer();
+    if (this.countdownTimer !== null) {
+      clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+      this.countdownSec = 0;
+    }
+    if (this.waitingResponseFor !== 'REMATCH') {
+      this.waitingResponseFor = null;
+    }
+    if (this.incomingRequest && this.incomingRequest.kind !== 'REMATCH') {
+      this.incomingRequest = null;
+    }
+
+    if (this.phase === 'PAUSED_DISCONNECTED' || !this.activeEndpointId || !this.authDone) {
+      if (this.role === 'host' && this.roomCode) {
+        void this.reopenHostRoom('จบเกมแล้ว — ห้องยังเปิดรอเพื่อนอยู่');
+        return;
+      }
+      this.phase = 'ENDED';
+      this.notice = 'จบเกมแล้ว — กดกลับเข้าห้องได้ทันทีไม่ต้องใส่รหัส';
+      this.emitState();
+      return;
+    }
+
+    this.phase = 'ENDED';
+    this.notice = null;
+    this.emitState();
+  }
+
+  async returnToLobby(): Promise<void> {
+    if (this.authDone && this.activeEndpointId && (this.phase === 'ENDED' || this.phase === 'ACTIVE' || this.phase === 'LOBBY_READY')) {
+      if (this.phase !== 'LOBBY_READY') {
+        await this.sendMsg('RETURN_LOBBY', {}).catch(() => undefined);
+      }
+      this.enterLobbyReadyState('กลับมาที่ห้องรอเล่นแล้ว (เชื่อมต่ออยู่)');
+      this.cb.onReturnToLobby?.();
+      return;
+    }
+    if (this.role === 'host' && this.roomCode) {
+      await this.reopenHostRoom('ห้องยังเปิดอยู่ — รอเพื่อนกลับเข้ามา');
+      this.cb.onReturnToLobby?.();
+      return;
+    }
+    if (this.role === 'guest') {
+      if (this.roomTag && this.getTrustedRoom(this.roomTag) && !this.peerLeft) {
+        await this.quickRejoinTrusted(this.roomTag);
+      } else {
+        await this.startDiscovering(this.myName);
+      }
+      this.cb.onReturnToLobby?.();
+    }
+  }
+
+  private enterLobbyReadyState(noticeMsg: string | null) {
+    this.clearMatchTimersOnly();
+    this.phase = 'LOBBY_READY';
+    this.myReady = false;
+    this.peerReady = false;
+    this.waitingResponseFor = null;
+    this.incomingRequest = null;
+    this.isResumingReconnect = false;
+    this.error = null;
+    this.notice = noticeMsg;
     this.emitState();
   }
 
@@ -437,6 +734,8 @@ export class OnlineSession {
     this.phase = 'ACTIVE';
     this.isResumingReconnect = false;
     this.peerLeft = false;
+    this.waitingResponseFor = null;
+    this.incomingRequest = null;
     this.lastRxAt = Date.now();
     this.startHeartbeat();
     this.emitState();
@@ -466,7 +765,7 @@ export class OnlineSession {
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.lastRxAt = Date.now();
     this.pingTimer = setInterval(() => {
-      if (this.phase !== 'ACTIVE') return;
+      if (this.phase !== 'ACTIVE' && this.phase !== 'ENDED') return;
       const now = Date.now();
       if (now - this.lastRxAt > HEARTBEAT_TIMEOUT_MS) {
         this.transitionToPausedDisconnected('heartbeat_timeout');
@@ -478,7 +777,7 @@ export class OnlineSession {
 
   /** Exposed for deterministic tests */
   tickHeartbeatCheck(now = Date.now()) {
-    if (this.phase !== 'ACTIVE') return;
+    if (this.phase !== 'ACTIVE' && this.phase !== 'ENDED') return;
     if (now - this.lastRxAt > HEARTBEAT_TIMEOUT_MS) {
       this.transitionToPausedDisconnected('heartbeat_timeout');
     } else {
@@ -581,8 +880,16 @@ export class OnlineSession {
 
   requestRematch() {
     if (this.phase !== 'ACTIVE' && this.phase !== 'ENDED') return;
+    // If peer already requested rematch at the same time, auto-accept so neither stalls
+    if (this.incomingRequest?.kind === 'REMATCH') {
+      this.waitingResponseFor = null;
+      this.pendingRematchReqId = null;
+      this.respondIncomingRequest(true);
+      return;
+    }
     const id = randomNonce(6);
     this.waitingResponseFor = 'REMATCH';
+    this.pendingRematchReqId = id;
     this.emitState();
     void this.sendMsg('REMATCH_REQ', { id });
   }
@@ -627,8 +934,9 @@ export class OnlineSession {
         void this.sendMsg('REMATCH_RES', { id: req.id, ok });
         if (ok) {
           this.config = { ...this.config, hostWhite: !this.config.hostWhite, rev: this.config.rev + 1 };
-          this.phase = 'ACTIVE';
+          this.enterActiveMatch(false);
           this.cb.onRemoteRematchAccepted?.({ ...this.config }, this.isLocalWhite());
+          return;
         }
         break;
     }
@@ -641,11 +949,23 @@ export class OnlineSession {
     }
   }
 
-  async leaveMatch(): Promise<void> {
-    if (this.phase === 'ACTIVE' || this.phase === 'LOBBY_READY' || this.phase === 'PAUSED_DISCONNECTED') {
-      await this.sendMsg('BYE', { reason: 'user_left' }).catch(() => undefined);
+  async closeRoom(): Promise<void> {
+    if (
+      this.activeEndpointId &&
+      this.authDone &&
+      (this.phase === 'ACTIVE' ||
+        this.phase === 'LOBBY_READY' ||
+        this.phase === 'ENDED' ||
+        this.phase === 'PAUSED_DISCONNECTED')
+    ) {
+      await this.sendMsg('BYE', { reason: this.role === 'host' ? 'room_closed' : 'guest_left' }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 90));
     }
     await this.resetToIdle();
+  }
+
+  async leaveMatch(): Promise<void> {
+    await this.closeRoom();
   }
 
   private persistCurrent() {
@@ -655,18 +975,94 @@ export class OnlineSession {
     }
   }
 
+  private handlePostMatchLinkDrop(reason: string) {
+    if (this.role === 'host' && this.roomCode) {
+      const msg =
+        reason === 'peer_left' || reason === 'guest_left' || reason === 'user_left'
+          ? 'เพื่อนออกจากกระดานแล้ว — ห้องยังเปิดรออยู่ (เข้าได้ไม่ต้องใส่รหัส)'
+          : 'การเชื่อมต่อหลุดหลังจบเกม — ห้องยังเปิดรอเพื่อนอยู่';
+      void this.reopenHostRoom(msg);
+      return;
+    }
+    this.clearTimers();
+    this.activeEndpointId = null;
+    this.connectingEndpointId = null;
+    this.waitingResponseFor = null;
+    this.incomingRequest = null;
+    this.authDone = false;
+    this.peerHelloOk = false;
+    if (reason === 'room_closed') {
+      this.peerLeft = true;
+      this.notice = 'ผู้สร้างห้องปิดห้องแล้ว';
+    } else if (reason === 'host_waiting') {
+      this.peerLeft = false;
+      this.notice = 'ผู้สร้างห้องพักอยู่หน้าเมนู — ห้องยังเปิดอยู่ กดกลับเข้าห้องได้ทันที';
+    } else {
+      this.peerLeft = false;
+      this.notice = 'การเชื่อมต่อหลุด — กดกลับเข้าห้องได้ทันทีโดยไม่ต้องใส่รหัส';
+    }
+    this.emitState();
+  }
+
   private transitionToPausedDisconnected(reason: string) {
-    if (this.phase === 'PAUSED_DISCONNECTED' || this.phase === 'ENDED' || this.phase === 'IDLE') return;
-    if (this.phase === 'LOBBY_READY' || this.phase === 'HANDSHAKE') {
-      this.error = reason === 'auth_failed' ? this.error : 'การเชื่อมต่อหลุด';
-      if (this.role === 'host') {
-        this.activeEndpointId = null;
-        this.phase = 'HOSTING';
-        this.emitState();
-        void this.transport.startHosting({ displayName: this.myName, roomTag: this.roomTag }).catch(() => undefined);
-      } else {
+    if (this.suppressNextLocalDisconnect) return;
+    if (
+      this.phase === 'PAUSED_DISCONNECTED' ||
+      this.phase === 'IDLE' ||
+      this.phase === 'HOSTING' ||
+      this.phase === 'DISCOVERING'
+    ) {
+      return;
+    }
+    if (this.phase === 'ENDED') {
+      this.handlePostMatchLinkDrop(reason);
+      return;
+    }
+    if (this.phase === 'LOBBY_READY' || this.phase === 'HANDSHAKE' || this.phase === 'CONNECTING') {
+      const wasAuthFail = reason === 'auth_failed';
+      if (this.role === 'host' && this.roomCode) {
+        this.error = wasAuthFail ? this.error : null;
+        this.notice =
+          reason === 'guest_left' || reason === 'peer_left' || reason === 'user_left'
+            ? 'เพื่อนออกจากห้อง — ห้องยังเปิดรออยู่'
+            : this.phase === 'LOBBY_READY'
+              ? 'การเชื่อมต่อหลุด — ห้องยังเปิดรอเพื่อนอยู่'
+              : null;
+        this.clearTimers();
         this.activeEndpointId = null;
         this.connectingEndpointId = null;
+        this.myReady = false;
+        this.peerReady = false;
+        this.authDone = false;
+        this.peerHelloOk = false;
+        this.pendingNonceA = '';
+        this.receivedNonceA = null;
+        this.guard.resetSeqOnly();
+        this.phase = 'HOSTING';
+        this.emitState();
+        if (this.bluetoothEnabled) {
+          void this.transport.startHosting({ displayName: this.myName, roomTag: this.roomTag }).catch(() => undefined);
+        }
+      } else {
+        this.clearTimers();
+        this.activeEndpointId = null;
+        this.connectingEndpointId = null;
+        this.myReady = false;
+        this.peerReady = false;
+        this.authDone = false;
+        this.peerHelloOk = false;
+        this.pendingNonceA = '';
+        this.receivedNonceA = null;
+        this.guard.resetSeqOnly();
+        if (reason === 'room_closed') {
+          this.peerLeft = true;
+          this.notice = 'ผู้สร้างห้องปิดห้องแล้ว';
+        } else if (reason === 'host_waiting') {
+          this.peerLeft = false;
+          this.notice = 'ผู้สร้างห้องพักอยู่หน้าเมนู — ห้องยังเปิดอยู่ แตะเข้าได้ทันที';
+        } else if (!wasAuthFail && !this.error) {
+          this.error = 'การเชื่อมต่อหลุด';
+        }
         this.phase = 'DISCOVERING';
         this.emitState();
         void this.transport.startDiscovery().catch(() => undefined);
@@ -678,11 +1074,15 @@ export class OnlineSession {
     this.connectingEndpointId = null;
     this.isResumingReconnect = true;
     this.phase = 'PAUSED_DISCONNECTED';
-    this.notice = reason === 'peer_left' ? 'เพื่อนออกจากเกม' : 'การเชื่อมต่อหลุด — กำลังรอเพื่อนกลับมา…';
-    if (reason === 'peer_left') this.peerLeft = true;
+    this.notice = reason === 'peer_left' || reason === 'room_closed' || reason === 'guest_left'
+      ? 'เพื่อนออกจากเกม'
+      : 'การเชื่อมต่อหลุด — กำลังรอเพื่อนกลับมา…';
+    if (reason === 'peer_left' || reason === 'room_closed' || reason === 'guest_left') {
+      this.peerLeft = true;
+    }
     this.persistCurrent();
     this.emitState();
-    if (reason !== 'peer_left') {
+    if (!this.peerLeft) {
       void this.triggerPausedReconnect();
     }
   }
@@ -703,6 +1103,14 @@ export class OnlineSession {
           void this.transport.connect(ev.endpoint.endpointId).catch(() => {
             this.connectingEndpointId = null;
           });
+        } else if (
+          this.phase === 'DISCOVERING' &&
+          this.role === 'guest' &&
+          this.autoJoinRoomTag &&
+          ev.endpoint.roomTag === this.autoJoinRoomTag &&
+          !this.connectingEndpointId
+        ) {
+          void this.joinRoomTrusted(ev.endpoint.endpointId, ev.endpoint.roomTag);
         }
         break;
 
@@ -733,6 +1141,19 @@ export class OnlineSession {
         this.emitState();
         break;
 
+      case 'adapterState':
+        this.bluetoothEnabled = ev.bluetoothEnabled;
+        if (this.role === 'host' && this.phase === 'HOSTING' && this.roomCode) {
+          if (!ev.bluetoothEnabled) {
+            this.notice = 'บลูทูธถูกปิด — เปิดบลูทูธเพื่อให้เพื่อนเข้าห้องได้';
+          } else {
+            this.notice = null;
+            void this.transport.startHosting({ displayName: this.myName, roomTag: this.roomTag }).catch(() => undefined);
+          }
+        }
+        this.emitState();
+        break;
+
       case 'error':
         this.error = ev.error.message || ev.error.statusName;
         this.emitState();
@@ -743,7 +1164,10 @@ export class OnlineSession {
   private handleConnectionRequest(info: ConnectionRequestInfo) {
     // Enforce strict 1v1: reject second connection when already active or handshaking
     if (
-      (this.phase === 'HANDSHAKE' || this.phase === 'LOBBY_READY' || this.phase === 'ACTIVE') &&
+      (this.phase === 'HANDSHAKE' ||
+        this.phase === 'LOBBY_READY' ||
+        this.phase === 'ACTIVE' ||
+        this.phase === 'ENDED') &&
       this.activeEndpointId !== info.endpointId
     ) {
       void this.transport.rejectConnection(info.endpointId);
@@ -779,7 +1203,11 @@ export class OnlineSession {
     this.peerResumeInfo = null;
     this.pendingNonceA = '';
     this.receivedNonceA = null;
-    this.peerName = this.peerName || sanitizePeerName(displayName);
+    if (!this.isResumingReconnect) {
+      this.peerName = sanitizePeerName(displayName);
+    } else {
+      this.peerName = this.peerName || sanitizePeerName(displayName);
+    }
     this.phase = 'HANDSHAKE';
     this.error = null;
     this.emitState();
@@ -864,6 +1292,10 @@ export class OnlineSession {
           this.cb.onStartMatch?.({ ...this.config }, this.isLocalWhite(), false);
           this.persistCurrent();
         }
+        break;
+      case 'RETURN_LOBBY':
+        this.enterLobbyReadyState('กลับมาที่ห้องรอเล่นแล้ว (เชื่อมต่ออยู่)');
+        this.cb.onReturnToLobby?.();
         break;
       case 'MOVE':
         this.handleIncomingMove(env.p as PayloadMap['MOVE']);
@@ -966,19 +1398,31 @@ export class OnlineSession {
         break;
       }
       case 'REMATCH_REQ':
-        this.incomingRequest = { id: (env.p as PayloadMap['REMATCH_REQ']).id, kind: 'REMATCH' };
-        this.emitState();
+        if (this.waitingResponseFor === 'REMATCH') {
+          // Both players requested rematch simultaneously -> start immediately once
+          this.waitingResponseFor = null;
+          this.pendingRematchReqId = null;
+          this.incomingRequest = { id: (env.p as PayloadMap['REMATCH_REQ']).id, kind: 'REMATCH' };
+          this.respondIncomingRequest(true);
+        } else {
+          this.incomingRequest = { id: (env.p as PayloadMap['REMATCH_REQ']).id, kind: 'REMATCH' };
+          this.emitState();
+        }
         break;
       case 'REMATCH_RES': {
         const r = env.p as PayloadMap['REMATCH_RES'];
+        if (this.waitingResponseFor !== 'REMATCH' || r.id !== this.pendingRematchReqId) {
+          break;
+        }
         this.waitingResponseFor = null;
+        this.pendingRematchReqId = null;
         if (r.ok) {
           this.config = { ...this.config, hostWhite: !this.config.hostWhite, rev: this.config.rev + 1 };
-          this.phase = 'ACTIVE';
+          this.enterActiveMatch(false);
           this.cb.onRemoteRematchAccepted?.({ ...this.config }, this.isLocalWhite());
-        } else {
-          this.notice = 'เพื่อนยังไม่พร้อมแข่งใหม่';
+          return;
         }
+        this.notice = 'เพื่อนยังไม่พร้อมแข่งใหม่';
         this.emitState();
         break;
       }
@@ -988,9 +1432,19 @@ export class OnlineSession {
         this.cb.onRemoteResign?.(resignWhite);
         break;
       }
-      case 'BYE':
-        this.transitionToPausedDisconnected('peer_left');
+      case 'BYE': {
+        const byeReason = (env.p as PayloadMap['BYE']).reason || 'peer_left';
+        if (this.phase === 'ENDED' || this.phase === 'LOBBY_READY') {
+          if (this.role === 'host') {
+            this.transitionToPausedDisconnected(byeReason);
+          } else {
+            this.transitionToPausedDisconnected(byeReason);
+          }
+        } else {
+          this.transitionToPausedDisconnected('peer_left');
+        }
         break;
+      }
     }
   }
 
@@ -1063,7 +1517,9 @@ export class OnlineSession {
     if (this.role !== 'guest') return;
     this.sessionId = p.sessionId;
     this.wrongAttempts = 0;
+    this.usedTrustedAutoAuth = false;
     this.authDone = true;
+    this.rememberTrustedRoom(p.sessionId);
     if (this.handshakeTimer !== null) {
       clearTimeout(this.handshakeTimer);
       this.handshakeTimer = null;
@@ -1073,6 +1529,17 @@ export class OnlineSession {
 
   private handleAuthFail(p: PayloadMap['AUTH_FAIL']) {
     if (this.role !== 'guest') return;
+    if (this.usedTrustedAutoAuth) {
+      this.usedTrustedAutoAuth = false;
+      if (this.roomTag) {
+        this.trustedRooms.delete(this.roomTag);
+        OnlineStore.removeTrustedRoom(this.roomTag);
+      }
+      this.error = 'รหัสห้องเปลี่ยนแล้ว กรุณากรอกรหัส 6 หลักใหม่';
+      this.emitState();
+      void this.transport.disconnect().catch(() => undefined);
+      return;
+    }
     this.wrongAttempts++;
     if (this.wrongAttempts >= MAX_WRONG_ATTEMPTS) {
       this.lockoutUntilMs = Date.now() + LOCKOUT_DURATION_MS;
@@ -1129,6 +1596,8 @@ export class OnlineSession {
     this.phase = 'LOBBY_READY';
     this.myReady = false;
     this.peerReady = false;
+    this.peerLeft = false;
+    this.notice = null;
     this.emitState();
     if (this.role === 'host') {
       void this.sendMsg('CONFIG', this.config);
