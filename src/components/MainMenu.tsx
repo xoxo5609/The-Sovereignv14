@@ -147,9 +147,13 @@ export function MainMenu({
 
         {/* Primary Menu Card */}
         <div
-          className="w-full max-w-[380px] rounded-[20px] border p-3.5 sm:p-4 backdrop-blur-md shadow-2xl"
+          className={`w-full max-w-[380px] rounded-[20px] border p-3.5 sm:p-4 shadow-2xl ${
+            settings.hudGlassBlur ? 'backdrop-blur-md' : ''
+          }`}
           style={{
-            background: 'linear-gradient(180deg, rgba(16, 23, 25, 0.80) 0%, rgba(7, 10, 11, 0.90) 100%)',
+            background: settings.hudGlassBlur
+              ? 'linear-gradient(180deg, rgba(16, 23, 25, 0.80) 0%, rgba(7, 10, 11, 0.90) 100%)'
+              : 'linear-gradient(180deg, rgba(16, 23, 25, 0.94) 0%, rgba(7, 10, 11, 0.97) 100%)',
             borderColor: argbToCss(withAlpha(accent, 110)),
             boxShadow: `0 18px 48px rgba(0,0,0,0.65), 0 0 26px ${argbToCss(withAlpha(accent, 28))}`,
           }}

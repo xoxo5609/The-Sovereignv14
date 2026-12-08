@@ -4902,8 +4902,9 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
         ctx.translate(sx, sy);
 
         const activeBoardTheme = boardThemeOf(s.themeTargetId);
-        s.decor.drawBackground(ctx, w, h, accent, time);
-        if (propsRef.current.gfxArenaBackdrop ?? true) {
+        const arenaAnimated = propsRef.current.gfxArenaBackdrop ?? false;
+        s.decor.drawBackground(ctx, w, h, accent, time, arenaAnimated);
+        if (arenaAnimated) {
           drawArenaBackdrop(ctx, w, h, accent, time, quality);
         }
         s.decor.drawFrame(
@@ -4949,7 +4950,7 @@ export const ChessBoardCanvas = forwardRef<ChessBoardHandle, ChessBoardProps>(fu
           skinFxOn()
         );
         if (propsRef.current.particlesEnabled) s.particles.draw(ctx);
-        if (propsRef.current.gfxArenaBackdrop ?? true) {
+        if (propsRef.current.gfxArenaBackdrop ?? false) {
           drawForegroundCelestialDust(ctx, w, h, accent, time, quality);
         }
 

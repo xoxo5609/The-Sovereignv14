@@ -496,9 +496,17 @@ export function SettingsScreen({
             <SwitchRow
               accent={accent}
               title="พื้นหลังสนามประลองเคลื่อนไหว"
-              sub="วงแหวนพลังงาน เส้นกริดมิติลึก และละอองแสงลอยรอบกระดาน"
+              sub="ปิดเพื่อใช้รูปพื้นหลังนิ่งลดความร้อน (แนะนำ) หรือเปิดเพื่อแสดงวงแหวนและละอองแสงเคลื่อนไหว"
               checked={settings.gfxArenaBackdrop}
               onChange={(v) => Prefs.update({ gfxArenaBackdrop: v })}
+            />
+            <Divider />
+            <SwitchRow
+              accent={accent}
+              title="แถบเมนูและปุ่มแบบกระจกเบลอ"
+              sub="ปิดเพื่อใช้รูปแบบปกติ (ไม่ต้องเบลอ) ช่วยลดภาระ GPU บนมือถือ"
+              checked={settings.hudGlassBlur}
+              onChange={(v) => Prefs.update({ hudGlassBlur: v })}
             />
             <Divider />
             <SwitchRow

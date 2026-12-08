@@ -624,7 +624,11 @@ export default function App() {
   const blackAdv = matchState.materialDiff < 0 ? -matchState.materialDiff : 0;
 
   return (
-    <div className="relative w-screen h-[100dvh] bg-[#020303] overflow-hidden select-none">
+    <div
+      className={`relative w-screen h-[100dvh] bg-[#020303] overflow-hidden select-none ${
+        settings.hudGlassBlur ? 'hud-blur-enabled' : 'hud-blur-disabled'
+      }`}
+    >
       {backdropRunning && <BackdropCanvas accent={accent} running={backdropRunning} />}
 
       {screen === 'SPLASH' && (
@@ -910,7 +914,9 @@ export default function App() {
             {/* Mobile-only compact player & captured strip (Top side) */}
             <div className="lg:hidden w-full max-w-[780px] mx-auto px-2 pt-1">
               <div
-                className="rounded-[9px] border px-2.5 py-0.5 flex items-center justify-between gap-2 min-h-[26px] bg-[#0B0E17]/80 backdrop-blur-sm"
+                className={`rounded-[9px] border px-2.5 py-0.5 flex items-center justify-between gap-2 min-h-[26px] ${
+                  settings.hudGlassBlur ? 'bg-[#0B0E17]/80 backdrop-blur-sm' : 'bg-[#0B0E17]/95'
+                }`}
                 style={{
                   borderColor:
                     !matchState.gameOver && matchState.turnWhite === topSeatWhite
@@ -1010,7 +1016,9 @@ export default function App() {
             {/* Mobile-only compact player & captured strip (Bottom side) */}
             <div className="lg:hidden w-full max-w-[780px] mx-auto px-2 pb-1">
               <div
-                className="rounded-[9px] border px-2.5 py-0.5 flex items-center justify-between gap-2 min-h-[26px] bg-[#0B0E17]/80 backdrop-blur-sm"
+                className={`rounded-[9px] border px-2.5 py-0.5 flex items-center justify-between gap-2 min-h-[26px] ${
+                  settings.hudGlassBlur ? 'bg-[#0B0E17]/80 backdrop-blur-sm' : 'bg-[#0B0E17]/95'
+                }`}
                 style={{
                   borderColor:
                     !matchState.gameOver && matchState.turnWhite === !topSeatWhite

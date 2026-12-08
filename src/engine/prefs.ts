@@ -460,6 +460,7 @@ export interface SettingsState {
   gfxEdgeVignette: boolean;
   gfxQualityEnabled: boolean;
   gfxQualityLevel: number;
+  hudGlassBlur: boolean;
   displayName: string;
 }
 
@@ -489,12 +490,13 @@ const DEFAULT_SETTINGS: SettingsState = {
   effectStyle: 0,
   effectStyleWhite: 0,
   effectStyleBlack: 0,
-  gfxArenaBackdrop: true,
+  gfxArenaBackdrop: false,
   gfxPieceSheen: true,
   gfxTileRipple: true,
   gfxEdgeVignette: true,
   gfxQualityEnabled: true,
   gfxQualityLevel: 2,
+  hudGlassBlur: false,
   displayName: 'ผู้เล่น',
 };
 
@@ -537,6 +539,12 @@ function loadState(): SettingsState {
     }
     const parsed = JSON.parse(raw) as Partial<SettingsState>;
     const merged: SettingsState = { ...DEFAULT_SETTINGS, ...parsed };
+    // One-time migration from pre-static-bg / pre-hudGlassBlur saves so existing devices get
+    // static in-game backdrop & normal (non-blurred) HUD buttons by default without losing other prefs.
+    if (parsed.hudGlassBlur === undefined) {
+      merged.hudGlassBlur = false;
+      merged.gfxArenaBackdrop = false;
+    }
     merged.boardTheme =
       parsed.boardTheme !== undefined
         ? clampInt(parsed.boardTheme, 0, BOARD_THEME_COUNT - 1, DEFAULT_SETTINGS.boardTheme)

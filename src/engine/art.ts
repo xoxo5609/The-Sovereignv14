@@ -970,6 +970,8 @@ export function getPiecePreviewUrl(skinId: number, white: boolean, kind: PieceKi
 
 export class SciFiDecor {
   private bgCanvas: HTMLCanvasElement | null = null;
+  private staticBgCanvas: HTMLCanvasElement | null = null;
+  private staticBgAccent = -1;
   private bgW = 0;
   private bgH = 0;
 
@@ -978,6 +980,8 @@ export class SciFiDecor {
     if (this.bgW === w && this.bgH === h && this.bgCanvas) return;
     this.bgW = w;
     this.bgH = h;
+    this.staticBgCanvas = null;
+    this.staticBgAccent = -1;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
@@ -1038,7 +1042,68 @@ export class SciFiDecor {
     this.bgCanvas = c;
   }
 
-  drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, accent: number, t: number) {
+  private ensureStaticBackdrop(w: number, h: number, accent: number): HTMLCanvasElement | null {
+    if (!this.bgCanvas || this.bgW !== w || this.bgH !== h) {
+      this.build(w, h);
+    }
+    if (!this.bgCanvas) return null;
+    if (this.staticBgCanvas && this.staticBgAccent === accent) {
+      return this.staticBgCanvas;
+    }
+
+    const sc = this.staticBgCanvas ?? document.createElement('canvas');
+    if (sc.width !== w || sc.height !== h) {
+      sc.width = w;
+      sc.height = h;
+    }
+    const sctx = sc.getContext('2d');
+    if (!sctx) return this.bgCanvas;
+
+    sctx.clearRect(0, 0, w, h);
+    sctx.drawImage(this.bgCanvas, 0, 0, w, h);
+
+    // Static overhead theme spotlight & subtle cosmic astrolabe arcs baked once per theme/size
+    const spot = sctx.createRadialGradient(w * 0.5, h * 0.36, 0, w * 0.5, h * 0.45, Math.max(w, h) * 0.64);
+    spot.addColorStop(0, argbToCss(accent, 40));
+    spot.addColorStop(0.45, argbToCss(lerpColor(accent, 0xff2b3c70, 0.45), 21));
+    spot.addColorStop(1, argbToCss(accent, 0));
+    sctx.fillStyle = spot;
+    sctx.fillRect(0, 0, w, h);
+
+    const minDim = Math.min(w, h);
+    const warmGold = lerpColor(accent, 0xffffe6a8, 0.42);
+    sctx.save();
+    sctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 2; i++) {
+      const rad = minDim * (0.41 + i * 0.13);
+      sctx.strokeStyle = argbToCss(i === 0 ? warmGold : accent, 14);
+      sctx.lineWidth = 1.0 + i * 0.3;
+      sctx.beginPath();
+      sctx.ellipse(w * 0.5, h * 0.5, rad, rad * 0.84, 0, 0.35 + i * 0.9, 0.35 + i * 0.9 + Math.PI * 0.68);
+      sctx.stroke();
+      sctx.beginPath();
+      sctx.ellipse(w * 0.5, h * 0.5, rad, rad * 0.84, 0, 0.35 + i * 0.9 + Math.PI, 0.35 + i * 0.9 + Math.PI * 1.68);
+      sctx.stroke();
+    }
+    sctx.restore();
+
+    this.staticBgCanvas = sc;
+    this.staticBgAccent = accent;
+    return sc;
+  }
+
+  drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, accent: number, t: number, animated = true) {
+    if (!animated) {
+      const cached = this.ensureStaticBackdrop(w, h, accent);
+      if (cached) {
+        ctx.drawImage(cached, 0, 0, w, h);
+      } else {
+        ctx.fillStyle = '#05070E';
+        ctx.fillRect(0, 0, w, h);
+      }
+      return;
+    }
+
     if (this.bgCanvas) {
       ctx.drawImage(this.bgCanvas, 0, 0, w, h);
     } else {

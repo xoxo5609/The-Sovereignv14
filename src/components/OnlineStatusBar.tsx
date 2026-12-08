@@ -26,7 +26,7 @@ export function OnlineStatusBar({ accent, snap, localWhite, onOpenMenu }: Online
   return (
     <div className="w-full max-w-[780px] mx-auto px-2 pt-1 flex flex-col gap-1">
       <div
-        className="rounded-[10px] border px-2.5 py-1 flex items-center justify-between gap-2 bg-[#080C12]/90 backdrop-blur-sm"
+        className="rounded-[10px] border px-2.5 py-1 flex items-center justify-between gap-2 bg-[#080C12]/95 backdrop-blur-sm"
         style={{
           borderColor: paused || hosting ? 'rgba(245, 158, 11, 0.7)' : argbToCss(withAlpha(accent, 110)),
         }}
