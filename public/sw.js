@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sovereign-pwa-v5';
+const CACHE_NAME = 'sovereign-pwa-v1';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -27,6 +27,8 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  // Let audio stream straight from the network/app bundle (Range requests, never cached here)
+  if (event.request.headers.has('range') || /\.(mp3|ogg|m4a|wav)$/i.test(url.pathname)) return;
 
   event.respondWith(
     fetch(event.request)
@@ -37,6 +39,8 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() =>
+        caches.match(event.request).then((hit) => hit || (event.request.mode === 'navigate' ? caches.match('/') : undefined)).then((hit) => hit || Response.error())
+      )
   );
 });

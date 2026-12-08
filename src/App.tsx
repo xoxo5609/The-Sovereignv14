@@ -32,6 +32,7 @@ import { withAlpha } from './engine/fx';
 import { GameHistory } from './engine/history';
 import { SavedGameStore } from './engine/saveGame';
 import { BOARD_THEMES, Prefs, SettingsState, accentOf, argbToCss } from './engine/prefs';
+import { Music } from './engine/music';
 import { Sfx, SfxId } from './engine/sfx';
 import {
   BOT_LEVEL_THAI,
@@ -124,10 +125,8 @@ export default function App() {
 
   useEffect(() => {
     PieceBitmaps.preload();
-    Sfx.preloadInitial();
     const unsub = Prefs.subscribe(() => {
       setSettings(Prefs.get());
-      Sfx.preloadInitial();
     });
     return unsub;
   }, []);
@@ -153,6 +152,12 @@ export default function App() {
     setBotThinking(false);
     boardRef.current?.setBotThinking(false);
   }, []);
+
+  // Background music: loops on the menu / settings / about screens, silent during a game
+  useEffect(() => {
+    const musicScreen = screen === 'MENU' || screen === 'SETTINGS' || screen === 'ABOUT';
+    Music.sync(musicScreen && settings.sound, settings.volume);
+  }, [screen, settings.sound, settings.volume]);
 
   // Sync timer pause state whenever dialogs or visibility change
   useEffect(() => {
